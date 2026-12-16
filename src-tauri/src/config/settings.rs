@@ -1,0 +1,291 @@
+use serde::{Deserialize, Serialize};
+
+/// Recording range type.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordMode {
+    #[default]
+    Fullscreen,
+    Window,
+    Region,
+}
+
+impl RecordMode {
+    /// Label used in output filenames: `YYYY-MM-DD_HH-mm-ss_录制类型.mp4`.
+    pub fn label(&self) -> &'static str {
+        match self {
+            RecordMode::Fullscreen => "全屏",
+            RecordMode::Window => "窗口",
+            RecordMode::Region => "区域",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum ResolutionPreset {
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "720p")]
+    P720,
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "1440p")]
+    P1440,
+    #[serde(rename = "2160p")]
+    P2160,
+}
+
+impl ResolutionPreset {
+    /// Bounding box (width, height) for the preset, `None` means follow the source.
+    pub fn bounding_box(&self) -> Option<(u32, u32)> {
+        match self {
+            ResolutionPreset::Auto => None,
+            ResolutionPreset::P720 => Some((1280, 720)),
+            ResolutionPreset::P1080 => Some((1920, 1080)),
+            ResolutionPreset::P1440 => Some((2560, 1440)),
+            ResolutionPreset::P2160 => Some((3840, 2160)),
+        }
+    }
+}
+
+/// Frame rates selectable in the recorder UI.
+pub const SUPPORTED_FPS: [u32; 4] = [24, 30, 60, 120];
+
+pub fn is_supported_fps(fps: u32) -> bool {
+    SUPPORTED_FPS.contains(&fps)
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum QualityPreset {
+    Smooth,
+    #[default]
+    Standard,
+    High,
+}
+
+impl QualityPreset {
+    /// Base video bitrate (bit/s) for 1080p30. Scaled by pixel count and frame rate.
+    pub fn base_bitrate_1080p30(&self) -> u32 {
+        match self {
+            QualityPreset::Smooth => 4_000_000,
+            QualityPreset::Standard => 8_000_000,
+            QualityPreset::High => 14_000_000,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeSetting {
+    #[default]
+    Light,
+    Dark,
+    System,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutSettings {
+    pub toggle_recording: String,
+    pub toggle_pause: String,
+    pub show_window: String,
+}
+
+impl Default for ShortcutSettings {
+    fn default() -> Self {
+        Self {
+            toggle_recording: "Ctrl+Shift+R".to_string(),
+            toggle_pause: "Ctrl+Shift+P".to_string(),
+            show_window: "Ctrl+Shift+A".to_string(),
+        }
+    }
+}
+
+/// Region rectangle in global physical screen pixels.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl RegionRect {
+    pub fn is_valid(&self) -> bool {
+        self.width >= 16 && self.height >= 16
+    }
+
+    pub fn max_x(&self) -> i32 {
+        self.x + self.width as i32
+    }
+
+    pub fn max_y(&self) -> i32 {
+        self.y + self.height as i32
+    }
+}
+
+/// Parameters of the recording page. Persisted as "last used" defaults.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecordingPrefs {
+    pub mode: RecordMode,
+    pub monitor_id: Option<String>,
+    pub window_id: Option<i64>,
+    pub window_title: Option<String>,
+    pub region: Option<RegionRect>,
+    pub fps: u32,
+    pub resolution: ResolutionPreset,
+    pub quality: QualityPreset,
+    pub system_audio: bool,
+    pub microphone: bool,
+    pub system_device_id: Option<String>,
+    pub mic_device_id: Option<String>,
+    pub show_cursor: bool,
+    pub click_effect: bool,
+    /// Show a fading trail following the mouse path.
+    pub mouse_trail: bool,
+}
+
+impl Default for RecordingPrefs {
+    fn default() -> Self {
+        Self {
+            mode: RecordMode::Fullscreen,
+            monitor_id: None,
+            window_id: None,
+            window_title: None,
+            region: None,
+            fps: 30,
+            resolution: ResolutionPreset::Auto,
+            quality: QualityPreset::Standard,
+            system_audio: true,
+            microphone: false,
+            system_device_id: None,
+            mic_device_id: None,
+            show_cursor: true,
+            click_effect: false,
+            mouse_trail: false,
+        }
+    }
+}
+
+impl RecordingPrefs {
+    /// Sanitize values that may come from an older or manually edited settings file.
+    pub fn normalize(&mut self) {
+        if !is_supported_fps(self.fps) {
+            self.fps = 30;
+        }
+        if let Some(region) = self.region {
+            if !region.is_valid() {
+                self.region = None;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Default save directory. Filled on first launch by the backend.
+    pub output_dir: String,
+    pub recording: RecordingPrefs,
+    pub shortcuts: ShortcutSettings,
+    pub theme: ThemeSetting,
+    /// Minimize main window automatically once recording starts.
+    pub minimize_on_record: bool,
+    /// Closing the main window keeps the app in the system tray.
+    pub close_to_tray: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            output_dir: String::new(),
+            recording: RecordingPrefs::default(),
+            shortcuts: ShortcutSettings::default(),
+            theme: ThemeSetting::Light,
+            minimize_on_record: true,
+            close_to_tray: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn normalize(&mut self) {
+        self.recording.normalize();
+        if self.shortcuts.toggle_recording.trim().is_empty() {
+            self.shortcuts.toggle_recording = ShortcutSettings::default().toggle_recording;
+        }
+        if self.shortcuts.toggle_pause.trim().is_empty() {
+            self.shortcuts.toggle_pause = ShortcutSettings::default().toggle_pause;
+        }
+        if self.shortcuts.show_window.trim().is_empty() {
+            self.shortcuts.show_window = ShortcutSettings::default().show_window;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_design() {
+        let s = Settings::default();
+        assert_eq!(s.recording.fps, 30);
+        assert_eq!(s.recording.quality, QualityPreset::Standard);
+        assert_eq!(s.recording.resolution, ResolutionPreset::Auto);
+        assert!(s.recording.system_audio);
+        assert!(!s.recording.microphone);
+        assert!(s.recording.show_cursor);
+        assert!(!s.recording.click_effect);
+        assert!(!s.recording.mouse_trail);
+        assert_eq!(s.shortcuts.toggle_recording, "Ctrl+Shift+R");
+        assert_eq!(s.shortcuts.toggle_pause, "Ctrl+Shift+P");
+        assert_eq!(s.theme, ThemeSetting::Light);
+        assert!(s.minimize_on_record);
+        assert!(s.close_to_tray);
+    }
+
+    #[test]
+    fn partial_json_uses_defaults_and_normalizes() {
+        let json = r#"{"recording":{"fps":144,"mode":"region"},"theme":"dark"}"#;
+        let mut s: Settings = serde_json::from_str(json).unwrap();
+        s.normalize();
+        assert_eq!(s.recording.fps, 30);
+        assert_eq!(s.recording.mode, RecordMode::Region);
+        assert_eq!(s.theme, ThemeSetting::Dark);
+        assert!(s.recording.show_cursor);
+    }
+
+    #[test]
+    fn enum_serialization_is_stable() {
+        assert_eq!(serde_json::to_string(&ResolutionPreset::P1080).unwrap(), "\"1080p\"");
+        assert_eq!(serde_json::to_string(&ResolutionPreset::P2160).unwrap(), "\"2160p\"");
+        assert_eq!(serde_json::to_string(&RecordMode::Fullscreen).unwrap(), "\"fullscreen\"");
+        assert_eq!(serde_json::to_string(&QualityPreset::High).unwrap(), "\"high\"");
+    }
+
+    #[test]
+    fn high_frame_rates_and_4k_preset_are_supported() {
+        let mut prefs = RecordingPrefs::default();
+        prefs.fps = 120;
+        prefs.resolution = ResolutionPreset::P2160;
+        prefs.mouse_trail = true;
+        prefs.normalize();
+        assert_eq!(prefs.fps, 120);
+        assert!(is_supported_fps(120));
+        assert!(is_supported_fps(60));
+        assert!(!is_supported_fps(90));
+        assert_eq!(ResolutionPreset::P2160.bounding_box(), Some((3840, 2160)));
+        assert_eq!(SUPPORTED_FPS, [24, 30, 60, 120]);
+
+        let mut legacy: RecordingPrefs = serde_json::from_str(r#"{"fps":120,"clickEffect":true}"#).unwrap();
+        legacy.normalize();
+        assert_eq!(legacy.fps, 120);
+        assert!(legacy.click_effect);
+        assert!(!legacy.mouse_trail);
+    }
+}

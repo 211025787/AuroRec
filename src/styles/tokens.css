@@ -1,0 +1,113 @@
+/* AuroRec design tokens — Apple-inspired light and dark themes. */
+
+:root {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", "Consolas", "Menlo", monospace;
+
+  /* Light theme (default) */
+  --bg: #f5f5f7;
+  --bg-elevated: #ffffff;
+  --sidebar-bg: rgba(255, 255, 255, 0.62);
+  --card: #ffffff;
+  --card-border: rgba(0, 0, 0, 0.045);
+  --card-hover-border: rgba(0, 0, 0, 0.07);
+
+  --text: #1d1d1f;
+  --text-secondary: #86868b;
+  --text-tertiary: #aeaeb2;
+  --text-on-accent: #ffffff;
+
+  --accent: #007aff;
+  --accent-hover: #0071eb;
+  --accent-active: #0064d2;
+  --accent-soft: rgba(0, 122, 255, 0.1);
+  --accent-soft-hover: rgba(0, 122, 255, 0.14);
+  --accent-border: rgba(0, 122, 255, 0.42);
+
+  --danger: #ff453a;
+  --danger-hover: #ff5b52;
+  --danger-soft: rgba(255, 69, 58, 0.1);
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.14);
+  --warning: #ff9f0a;
+  --warning-soft: rgba(255, 159, 10, 0.14);
+  --divider: #e5e5ea;
+
+  --fill: rgba(118, 118, 128, 0.1);
+  --fill-hover: rgba(118, 118, 128, 0.17);
+  --fill-strong: rgba(118, 118, 128, 0.24);
+  --input-bg: rgba(118, 118, 128, 0.09);
+  --input-border: rgba(0, 0, 0, 0.08);
+  --segmented-bg: rgba(118, 118, 128, 0.12);
+  --segmented-active: #ffffff;
+  --titlebar-control-hover: rgba(0, 0, 0, 0.06);
+  --overlay-bg: rgba(0, 0, 0, 0.26);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --thumb-bg: #e8e8ed;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px rgba(0, 0, 0, 0.045);
+  --shadow-card-hover: 0 2px 4px rgba(0, 0, 0, 0.04), 0 14px 34px rgba(0, 0, 0, 0.08);
+  --shadow-pop: 0 16px 44px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.07);
+  --shadow-button: 0 2px 10px rgba(0, 122, 255, 0.28);
+  --shadow-switch: 0 1px 3px rgba(0, 0, 0, 0.22);
+
+  --radius-card: 18px;
+  --radius-sub: 14px;
+  --radius-input: 10px;
+  --radius-btn: 10px;
+  --radius-icon: 12px;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  /* Dark theme designed separately (not an inversion). */
+  --bg: #161617;
+  --bg-elevated: #1c1c1e;
+  --sidebar-bg: rgba(28, 28, 30, 0.66);
+  --card: #1f1f21;
+  --card-border: rgba(255, 255, 255, 0.06);
+  --card-hover-border: rgba(255, 255, 255, 0.1);
+
+  --text: #f5f5f7;
+  --text-secondary: #98989d;
+  --text-tertiary: #6e6e73;
+  --text-on-accent: #ffffff;
+
+  --accent: #0a84ff;
+  --accent-hover: #2493ff;
+  --accent-active: #0074e8;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-soft-hover: rgba(10, 132, 255, 0.22);
+  --accent-border: rgba(10, 132, 255, 0.55);
+
+  --danger: #ff453a;
+  --danger-hover: #ff5b52;
+  --danger-soft: rgba(255, 69, 58, 0.16);
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.16);
+  --warning: #ff9f0a;
+  --warning-soft: rgba(255, 159, 10, 0.16);
+  --divider: rgba(255, 255, 255, 0.09);
+
+  --fill: rgba(118, 118, 128, 0.24);
+  --fill-hover: rgba(118, 118, 128, 0.32);
+  --fill-strong: rgba(118, 118, 128, 0.4);
+  --input-bg: rgba(255, 255, 255, 0.055);
+  --input-border: rgba(255, 255, 255, 0.1);
+  --segmented-bg: rgba(118, 118, 128, 0.2);
+  --segmented-active: #3a3a3c;
+  --titlebar-control-hover: rgba(255, 255, 255, 0.08);
+  --overlay-bg: rgba(0, 0, 0, 0.5);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --thumb-bg: #2c2c2e;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 10px 28px rgba(0, 0, 0, 0.26);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.34), 0 16px 36px rgba(0, 0, 0, 0.36);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.42);
+  --shadow-button: 0 2px 14px rgba(10, 132, 255, 0.36);
+  --shadow-switch: 0 1px 3px rgba(0, 0, 0, 0.5);
+
+  color-scheme: dark;
+}

@@ -1,0 +1,17 @@
+export const EVENTS = {
+  stateChanged: "recording://state-changed",
+  started: "recording://started",
+  paused: "recording://paused",
+  resumed: "recording://resumed",
+  stopped: "recording://stopped",
+  completed: "recording://completed",
+  error: "recording://error",
+  tick: "recording://tick",
+  warning: "recording://warning",
+  audioLevel: "audio://level-changed",
+  sourcesChanged: "capture://sources-changed",
+  regionChanged: "region://changed",
+  exitRequested: "app://exit-requested",
+  settingsChanged: "settings://changed",
+  shortcutStatus: "shortcut://status",
+} as const;

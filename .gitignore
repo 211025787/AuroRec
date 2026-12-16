@@ -1,0 +1,19 @@
+# dependencies
+node_modules/
+
+# frontend build output
+dist/
+
+# rust build output
+src-tauri/target/
+src-tauri/gen/
+
+# misc
+.DS_Store
+Thumbs.db
+*.log
+_probe/
+
+# local build tools and release output
+.tools/
+release/
