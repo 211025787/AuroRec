@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "AuroRec 各窗口的默认权限",
-  "windows": ["main", "toolbar", "region-select"],
+  "windows": ["main", "toolbar", "region-select", "shot-overlay", "shot-picker", "long-mask", "long-preview", "shot-immersive"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

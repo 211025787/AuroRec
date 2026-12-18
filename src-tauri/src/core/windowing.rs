@@ -5,11 +5,27 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webv
 
 use crate::error::{AppError, AppResult};
 use crate::platform;
-use crate::state::{AppState, RegionSelectorContext};
+use crate::config::RegionRect;
+use crate::state::{
+    AppState, EditorWindowRestore, LongMaskContext, RegionPurpose, RegionSelectorContext, ScreenshotPickerContext,
+};
 
 pub const MAIN_LABEL: &str = "main";
 pub const TOOLBAR_LABEL: &str = "toolbar";
 pub const REGION_SELECTOR_LABEL: &str = "region-select";
+pub const SHOT_OVERLAY_LABEL: &str = "shot-overlay";
+pub const SCREENSHOT_PICKER_LABEL: &str = "shot-picker";
+pub const LONG_MASK_LABEL: &str = "long-mask";
+pub const LONG_PREVIEW_LABEL: &str = "long-preview";
+pub const IMMERSIVE_LABEL: &str = "shot-immersive";
+
+const LONG_PREVIEW_WIDTH: f64 = 236.0;
+const LONG_PREVIEW_HEIGHT: f64 = 500.0;
+// QA toggle: keep false only for visual verification; final build uses true.
+const EXCLUDE_LONG_PREVIEW_FROM_CAPTURE: bool = true;
+
+const SHOT_OVERLAY_WIDTH: f64 = 360.0;
+const SHOT_OVERLAY_HEIGHT: f64 = 64.0;
 
 /// Floating toolbar window logical size (capsule + 2px transparent edge).
 const TOOLBAR_WIDTH: f64 = 194.0;
@@ -95,6 +111,532 @@ pub fn setup_toolbar(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// Create the hidden floating overlay used for delay countdowns and long
+/// screenshot progress (excluded from screen capture like the toolbar).
+pub fn setup_shot_overlay(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(SHOT_OVERLAY_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, SHOT_OVERLAY_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 截图状态")
+        .inner_size(SHOT_OVERLAY_WIDTH, SHOT_OVERLAY_HEIGHT)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let size = monitor.size();
+        let position = monitor.position();
+        let width = SHOT_OVERLAY_WIDTH * scale;
+        let x = position.x as f64 + (size.width as f64 - width) / 2.0;
+        let y = position.y as f64 + 56.0 * scale;
+        let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+    }
+    exclude_window(&window);
+    Ok(())
+}
+
+pub fn show_shot_overlay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SHOT_OVERLAY_LABEL) {
+        let _ = window.show();
+    }
+}
+
+pub fn hide_shot_overlay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SHOT_OVERLAY_LABEL) {
+        let _ = window.hide();
+    }
+}
+
+
+/// Pre-create the hidden fullscreen smart screenshot picker window so shortcut
+/// activation is seamless (no WebView creation / transparent flash).
+pub fn setup_screenshot_picker(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(SCREENSHOT_PICKER_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, SCREENSHOT_PICKER_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 智能截图")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    exclude_window(&window);
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let size = monitor.size();
+        let position = monitor.position();
+        let _ = window.set_size(PhysicalSize::new(size.width.max(16), size.height.max(16)));
+        let _ = window.set_position(PhysicalPosition::new(position.x, position.y));
+    }
+    Ok(())
+}
+
+/// Open the fullscreen smart screenshot picker overlay on the monitor under the
+/// cursor (or the specified monitor).
+pub fn open_screenshot_picker(
+    app: &AppHandle,
+    monitor_id: Option<&str>,
+    delay_secs: u32,
+    include_cursor: bool,
+) -> AppResult<()> {
+    let monitors = platform::enumerate_monitors();
+    if monitors.is_empty() {
+        return Err(AppError::msg("未找到可用的显示器"));
+    }
+    let picked = monitor_id.and_then(|id| monitors.iter().find(|m| m.id == id).cloned());
+    let monitor = picked
+        .or_else(|| {
+            let (cx, cy) = platform::cursor_position()?;
+            monitors
+                .iter()
+                .find(|m| cx >= m.x && cy >= m.y && cx < m.x + m.width as i32 && cy < m.y + m.height as i32)
+                .cloned()
+        })
+        .unwrap_or_else(|| {
+            monitors
+                .iter()
+                .find(|m| m.is_primary)
+                .or_else(|| monitors.first())
+                .cloned()
+                .unwrap()
+        });
+
+    {
+        let state = app.state::<AppState>();
+        *state.screenshot_picker.lock() = Some(ScreenshotPickerContext {
+            monitor_id: monitor.id.clone(),
+            monitor_x: monitor.x,
+            monitor_y: monitor.y,
+            monitor_width: monitor.width,
+            monitor_height: monitor.height,
+            scale_factor: monitor.scale_factor,
+            delay_secs,
+            include_cursor,
+        });
+    }
+
+    if app.get_webview_window(SCREENSHOT_PICKER_LABEL).is_none() {
+        setup_screenshot_picker(app)?;
+    }
+    let window = app
+        .get_webview_window(SCREENSHOT_PICKER_LABEL)
+        .ok_or_else(|| AppError::msg("无法创建智能截图窗口"))?;
+    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+        let _ = main.hide();
+    }
+    let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
+    let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
+    crate::core::event_manager::emit(app, "screenshot://picker-open", ());
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    window.show()?;
+    let _ = window.set_focus();
+    Ok(())
+}
+
+/// Bring the smart-picker (also the picker-hosted editor) window to the
+/// foreground and give it keyboard focus.
+pub fn focus_screenshot_picker_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SCREENSHOT_PICKER_LABEL) {
+        if let Ok(handle) = window.hwnd() {
+            platform::bring_window_to_front(handle.0 as isize as i64);
+        }
+        let _ = window.set_focus();
+    }
+}
+
+/// Hide the smart picker window without emitting reset events or clearing state.
+pub fn hide_screenshot_picker_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SCREENSHOT_PICKER_LABEL) {
+        let _ = window.hide();
+    }
+}
+
+/// Close the smart screenshot picker overlay without changing main visibility.
+pub fn close_screenshot_picker(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SCREENSHOT_PICKER_LABEL) {
+        let _ = window.hide();
+    }
+    crate::core::event_manager::emit(app, "screenshot://picker-reset", ());
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.screenshot_picker.lock() = None;
+    }
+}
+
+
+
+/// Dismiss whichever capture selector overlay is currently open (smart picker
+/// or region selector). Called once the immersive editor has painted its image.
+pub fn dismiss_capture_selectors(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let picker_active = state.screenshot_picker.lock().is_some();
+    let selector_active = state.region_selector.lock().is_some();
+    drop(state);
+    if picker_active {
+        close_screenshot_picker(app);
+    }
+    if selector_active {
+        dismiss_region_selector(app);
+    }
+}
+
+/// Create the hidden click-through mask window at startup so showing it during
+/// a region long screenshot is instant (no WebView creation latency).
+pub fn setup_long_mask(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(LONG_MASK_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, LONG_MASK_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 长截图选区")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    exclude_window(&window);
+    let _ = window.set_ignore_cursor_events(true);
+    Ok(())
+}
+
+/// Show the click-through fullscreen mask over the monitor while a region long
+/// screenshot is active: everything outside the selected region is dimmed and
+/// the selected region stays fully visible for manual scrolling.
+pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> AppResult<()> {
+    let monitor = platform::find_monitor(Some(monitor_id)).ok_or_else(|| AppError::msg("未找到区域所在显示器"))?;
+    {
+        let state = app.state::<AppState>();
+        *state.long_mask.lock() = Some(LongMaskContext {
+            monitor_id: monitor.id.clone(),
+            monitor_x: monitor.x,
+            monitor_y: monitor.y,
+            monitor_width: monitor.width,
+            monitor_height: monitor.height,
+            scale_factor: monitor.scale_factor,
+            region_x: region.x,
+            region_y: region.y,
+            region_width: region.width,
+            region_height: region.height,
+        });
+    }
+    if app.get_webview_window(LONG_MASK_LABEL).is_none() {
+        setup_long_mask(app)?;
+    }
+    if let Some(window) = app.get_webview_window(LONG_MASK_LABEL) {
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
+        let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
+        let _ = window.show();
+    }
+    crate::core::event_manager::emit(
+        app,
+        "screenshot://long-mask",
+        serde_json::json!({
+            "monitorId": monitor.id,
+            "x": monitor.x,
+            "y": monitor.y,
+            "monitorWidth": monitor.width,
+            "monitorHeight": monitor.height,
+            "scaleFactor": monitor.scale_factor,
+            "regionX": region.x,
+            "regionY": region.y,
+            "regionWidth": region.width,
+            "regionHeight": region.height,
+        }),
+    );
+    Ok(())
+}
+
+pub fn close_long_mask(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LONG_MASK_LABEL) {
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.long_mask.lock() = None;
+    }
+}
+
+
+fn position_long_preview(window: &WebviewWindow, monitor: &platform::MonitorInfo, region: Option<RegionRect>) {
+    let scale = monitor.scale_factor.max(0.5);
+    let width = LONG_PREVIEW_WIDTH * scale;
+    let height = LONG_PREVIEW_HEIGHT * scale;
+    let (mut x, mut y) = if let Some(region) = region {
+        let gap = 12.0 * scale;
+        (
+            region.x as f64 + region.width as f64 + gap,
+            region.y as f64 + region.height as f64 / 2.0 - height / 2.0,
+        )
+    } else {
+        (
+            monitor.x as f64 + monitor.width as f64 - width - 16.0 * scale,
+            monitor.y as f64 + 92.0 * scale,
+        )
+    };
+    let min_x = monitor.x as f64 + 8.0 * scale;
+    let max_x = (monitor.x as f64 + monitor.width as f64 - width - 8.0 * scale).max(min_x);
+    let min_y = monitor.y as f64 + 8.0 * scale;
+    let max_y = (monitor.y as f64 + monitor.height as f64 - height - 8.0 * scale).max(min_y);
+    x = x.clamp(min_x, max_x);
+    y = y.clamp(min_y, max_y);
+    let _ = window.set_size(PhysicalSize::new(width.round() as u32, height.round() as u32));
+    let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+}
+
+/// Create the hidden live-preview panel shown at the right edge while a region
+/// long screenshot is being captured.
+pub fn setup_long_preview(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(LONG_PREVIEW_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, LONG_PREVIEW_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 长截图预览")
+        .inner_size(LONG_PREVIEW_WIDTH, LONG_PREVIEW_HEIGHT)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    if EXCLUDE_LONG_PREVIEW_FROM_CAPTURE {
+        exclude_window(&window);
+    }
+    let _ = window.set_ignore_cursor_events(true);
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let size = monitor.size();
+        let position = monitor.position();
+        let info = platform::MonitorInfo {
+            id: String::new(),
+            name: String::new(),
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+            scale_factor: scale,
+            is_primary: true,
+        };
+        position_long_preview(&window, &info, None);
+    }
+    Ok(())
+}
+
+pub fn open_long_preview(app: &AppHandle, monitor_id: Option<&str>, region: Option<RegionRect>) {
+    if let Some(window) = app.get_webview_window(LONG_PREVIEW_LABEL) {
+        if let Some(monitor) = platform::find_monitor(monitor_id) {
+            position_long_preview(&window, &monitor, region);
+        }
+        let _ = window.show();
+    }
+}
+
+pub fn close_long_preview(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LONG_PREVIEW_LABEL) {
+        let _ = window.hide();
+    }
+}
+
+
+/// Move/resize the (hidden) main window to match the captured window/region so
+/// the screenshot editor appears directly in place when revealed. Remembers the
+/// original placement once and restores it when the editor is closed.
+pub fn prepare_editor_window(app: &AppHandle, rect: (i32, i32, u32, u32)) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    {
+        let mut restore = state.editor_window_restore.lock();
+        if restore.is_none() {
+            let was_maximized = window.is_maximized().unwrap_or(false);
+            let was_fullscreen = window.is_fullscreen().unwrap_or(false);
+            if was_maximized {
+                let _ = window.unmaximize();
+            }
+            if was_fullscreen {
+                let _ = window.set_fullscreen(false);
+            }
+            if was_maximized || was_fullscreen {
+                std::thread::sleep(std::time::Duration::from_millis(35));
+            }
+            let saved_rect = window
+                .hwnd()
+                .ok()
+                .and_then(|handle| platform::window_outer_rect(handle.0 as isize as i64))
+                .or_else(|| {
+                    let size = window.outer_size().ok()?;
+                    let position = window.outer_position().ok()?;
+                    Some((position.x, position.y, size.width, size.height))
+                });
+            if let Some((x, y, width, height)) = saved_rect {
+                *restore = Some(EditorWindowRestore {
+                    x,
+                    y,
+                    width,
+                    height,
+                    was_maximized,
+                    was_fullscreen,
+                });
+            }
+        }
+    }
+
+    let monitors = platform::enumerate_monitors();
+    let center_x = rect.0 + rect.2 as i32 / 2;
+    let center_y = rect.1 + rect.3 as i32 / 2;
+    let monitor = monitors
+        .iter()
+        .find(|m| {
+            center_x >= m.x
+                && center_y >= m.y
+                && center_x < m.x + m.width as i32
+                && center_y < m.y + m.height as i32
+        })
+        .or_else(|| monitors.iter().find(|m| m.is_primary))
+        .or_else(|| monitors.first());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let scale = monitor.scale_factor.max(0.5);
+    let min_w = (760.0 * scale).round() as u32;
+    let min_h = (560.0 * scale).round() as u32;
+    let mut width = rect.2.max(min_w).min(monitor.width.max(1));
+    let mut height = rect.3.max(min_h).min(monitor.height.max(1));
+    let mut x = rect.0;
+    let mut y = rect.1;
+    if width > rect.2 {
+        x -= ((width - rect.2) / 2) as i32;
+    }
+    if height > rect.3 {
+        y -= ((height - rect.3) / 2) as i32;
+    }
+    let max_x = monitor.x + monitor.width as i32 - width as i32;
+    let max_y = monitor.y + monitor.height as i32 - height as i32;
+    x = x.clamp(monitor.x, max_x.max(monitor.x));
+    y = y.clamp(monitor.y, max_y.max(monitor.y));
+    if let Ok(handle) = window.hwnd() {
+        platform::set_window_outer_rect(handle.0 as isize as i64, x, y, width, height);
+    } else {
+        let _ = window.set_size(PhysicalSize::new(width, height));
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+/// Restore the main window placement saved before the in-place editor opened.
+pub fn restore_main_window_layout(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let restore = state.editor_window_restore.lock().take();
+    let Some(restore) = restore else {
+        return;
+    };
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        if let Ok(handle) = window.hwnd() {
+            platform::set_window_outer_rect(
+                handle.0 as isize as i64,
+                restore.x,
+                restore.y,
+                restore.width,
+                restore.height,
+            );
+        } else {
+            let _ = window.set_size(PhysicalSize::new(restore.width, restore.height));
+            let _ = window.set_position(PhysicalPosition::new(restore.x, restore.y));
+        }
+        if restore.was_fullscreen {
+            let _ = window.set_fullscreen(true);
+        } else if restore.was_maximized {
+            let _ = window.maximize();
+        }
+    }
+}
+
+/// Reveal the main window only if it is still hidden (fallback / editor ready).
+pub fn show_main_window_if_hidden(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+
+/// Pre-create the hidden fullscreen immersive editor window so showing it after
+/// capture is instantaneous.
+pub fn setup_immersive_window(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(IMMERSIVE_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, IMMERSIVE_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 截图编辑")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    const EXCLUDE_IMMERSIVE_FROM_CAPTURE: bool = true;
+    if EXCLUDE_IMMERSIVE_FROM_CAPTURE {
+        exclude_window(&window);
+    }
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let size = monitor.size();
+        let position = monitor.position();
+        let _ = window.set_size(PhysicalSize::new(size.width.max(16), size.height.max(16)));
+        let _ = window.set_position(PhysicalPosition::new(position.x, position.y));
+    }
+    Ok(())
+}
+
+pub fn show_immersive_window(app: &AppHandle, monitor: &platform::MonitorInfo) -> AppResult<()> {
+    if app.get_webview_window(IMMERSIVE_LABEL).is_none() {
+        setup_immersive_window(app)?;
+    }
+    let window = app
+        .get_webview_window(IMMERSIVE_LABEL)
+        .ok_or_else(|| AppError::msg("无法创建沉浸式编辑窗口"))?;
+    let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
+    let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
+    window.show()?;
+    let _ = window.set_focus();
+    Ok(())
+}
+
+pub fn hide_immersive_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(IMMERSIVE_LABEL) {
+        let _ = window.hide();
+    }
+}
+
 /// Minimize the main window so it does not appear in the first captured frames.
 pub fn minimize_main_window(app: &AppHandle) {
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
@@ -121,6 +663,31 @@ pub fn on_recording_ended(app: &AppHandle) {
 
 /// Open the fullscreen transparent region selection overlay on the given monitor.
 pub fn open_region_selector(app: &AppHandle, monitor_id: Option<&str>) -> AppResult<RegionSelectorContext> {
+    open_region_selector_ex(app, monitor_id, RegionPurpose::Recording, 0, false)
+}
+
+/// Open the region selector to pick the area for a scrolling long screenshot.
+pub fn open_long_region_selector(app: &AppHandle, monitor_id: Option<&str>) -> AppResult<RegionSelectorContext> {
+    open_region_selector_ex(app, monitor_id, RegionPurpose::LongRegion, 0, false)
+}
+
+/// Open the region selector for taking a screenshot instead of recording.
+pub fn open_screenshot_region_selector(
+    app: &AppHandle,
+    monitor_id: Option<&str>,
+    delay_secs: u32,
+    include_cursor: bool,
+) -> AppResult<RegionSelectorContext> {
+    open_region_selector_ex(app, monitor_id, RegionPurpose::Screenshot, delay_secs, include_cursor)
+}
+
+fn open_region_selector_ex(
+    app: &AppHandle,
+    monitor_id: Option<&str>,
+    purpose: RegionPurpose,
+    screenshot_delay_secs: u32,
+    include_cursor: bool,
+) -> AppResult<RegionSelectorContext> {
     let monitor = platform::find_monitor(monitor_id).ok_or_else(|| AppError::msg("未找到可用的显示器"))?;
     let context = RegionSelectorContext {
         monitor_id: monitor.id.clone(),
@@ -133,6 +700,9 @@ pub fn open_region_selector(app: &AppHandle, monitor_id: Option<&str>) -> AppRes
             .get_webview_window(MAIN_LABEL)
             .and_then(|w| w.is_visible().ok())
             .unwrap_or(true),
+        purpose,
+        screenshot_delay_secs,
+        include_cursor,
     };
     {
         let state = app.state::<AppState>();
@@ -166,6 +736,16 @@ pub fn open_region_selector(app: &AppHandle, monitor_id: Option<&str>) -> AppRes
     window.show()?;
     let _ = window.set_focus();
     Ok(context)
+}
+
+/// Destroy the selection overlay without touching main-window visibility.
+pub fn dismiss_region_selector(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(REGION_SELECTOR_LABEL) {
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.region_selector.lock() = None;
+    }
 }
 
 /// Destroy the selection overlay and restore the main window.

@@ -7,6 +7,7 @@ mod core;
 mod error;
 mod media;
 mod platform;
+mod screenshot;
 mod shortcuts;
 mod state;
 mod storage;
@@ -65,8 +66,37 @@ pub fn run() {
             commands::window::window_minimize,
             commands::window::window_toggle_maximize,
             commands::window::window_is_maximized,
+            commands::window::window_set_fullscreen,
+            commands::window::window_is_fullscreen,
             commands::window::window_close,
             commands::window::confirm_exit,
+            commands::screenshot::take_screenshot,
+            commands::screenshot::open_screenshot_region_selector,
+            commands::screenshot::confirm_screenshot_region,
+            commands::screenshot::open_long_region_selector,
+            commands::screenshot::confirm_long_region,
+            commands::screenshot::copy_screenshot_image,
+            commands::screenshot::get_screenshot_picker_context,
+            commands::screenshot::pick_screenshot,
+            commands::screenshot::raise_picker_window,
+            commands::screenshot::cancel_screenshot_picker,
+            commands::screenshot::get_long_mask_context,
+            commands::screenshot::get_long_preview_state,
+            commands::screenshot::reveal_editor_window,
+            commands::screenshot::close_editor_window_layout,
+            commands::screenshot::get_immersive_state,
+            commands::screenshot::mark_immersive_ready,
+            commands::screenshot::close_immersive_editor,
+            commands::screenshot::open_screenshot_immersive,
+            commands::screenshot::start_long_screenshot,
+            commands::screenshot::long_screenshot_action,
+            commands::screenshot::get_screenshots,
+            commands::screenshot::get_screenshot_image,
+            commands::screenshot::delete_screenshot,
+            commands::screenshot::open_screenshot,
+            commands::screenshot::reveal_screenshot,
+            commands::screenshot::save_screenshot_edit,
+            commands::screenshot::save_screenshot_copy,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -116,8 +146,15 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .app_data_dir()
         .map_err(|error| AppError::msg(format!("无法获取应用数据目录：{error}")))?;
     let thumbnail_dir = data_dir.join("thumbnails");
+    let screenshots_dir = app
+        .path()
+        .picture_dir()
+        .map(|dir| dir.join("AuroRec"))
+        .unwrap_or_else(|_| data_dir.join("Screenshots"));
     std::fs::create_dir_all(&data_dir)?;
     std::fs::create_dir_all(&thumbnail_dir)?;
+    std::fs::create_dir_all(screenshots_dir.join("Screenshots"))?;
+    std::fs::create_dir_all(screenshots_dir.join("LongScreenshots"))?;
     init_logging(&data_dir.join("logs"))?;
     tracing::info!("AuroRec starting, data dir: {}", data_dir.display());
 
@@ -149,6 +186,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         db: Arc::clone(&db),
         data_dir: data_dir.clone(),
         thumbnail_dir,
+        screenshots_dir,
         settings: RwLock::new(settings.clone()),
         audio_monitor: AudioMonitor::new(),
         shortcuts: Mutex::new(ShortcutRuntime::new()),
@@ -156,6 +194,12 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         allow_exit: AtomicBool::new(false),
         manager: Arc::new(RecordingManager::new()),
         region_selector: Mutex::new(None),
+        screenshot_picker: Mutex::new(None),
+        long_mask: Mutex::new(None),
+        long_preview: Mutex::new(None),
+        long_shot: Mutex::new(None),
+        editor_window_restore: Mutex::new(None),
+        immersive: Mutex::new(None),
     });
 
     if !loaded {
@@ -172,6 +216,21 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 fn startup_auxiliary(app: &AppHandle, settings: &Settings) {
     if let Err(error) = crate::core::windowing::setup_toolbar(app) {
         tracing::error!("failed to create toolbar window: {error}");
+    }
+    if let Err(error) = crate::core::windowing::setup_shot_overlay(app) {
+        tracing::error!("failed to create screenshot overlay window: {error}");
+    }
+    if let Err(error) = crate::core::windowing::setup_long_preview(app) {
+        tracing::error!("failed to create long screenshot preview window: {error}");
+    }
+    if let Err(error) = crate::core::windowing::setup_long_mask(app) {
+        tracing::error!("failed to create long screenshot mask window: {error}");
+    }
+    if let Err(error) = crate::core::windowing::setup_immersive_window(app) {
+        tracing::error!("failed to create immersive editor window: {error}");
+    }
+    if let Err(error) = crate::core::windowing::setup_screenshot_picker(app) {
+        tracing::error!("failed to create screenshot picker window: {error}");
     }
     if let Err(error) = crate::tray::setup_tray(app) {
         tracing::error!("failed to setup system tray: {error}");

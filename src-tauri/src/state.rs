@@ -6,11 +6,25 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioMonitor;
-use crate::config::Settings;
+use crate::config::{RegionRect, Settings};
 use crate::core::recording_manager::RecordingManager;
 use crate::shortcuts::ShortcutRuntime;
-use crate::storage::Database;
+use crate::storage::{Database, ScreenshotRecord};
 use crate::tray::TrayHandles;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RegionPurpose {
+    Recording,
+    Screenshot,
+    LongRegion,
+}
+
+impl Default for RegionPurpose {
+    fn default() -> Self {
+        Self::Recording
+    }
+}
 
 /// Context of the monitor currently hosting the region selection overlay.
 #[derive(Clone, Debug)]
@@ -22,6 +36,9 @@ pub struct RegionSelectorContext {
     pub monitor_height: u32,
     pub scale_factor: f64,
     pub main_was_visible: bool,
+    pub purpose: RegionPurpose,
+    pub screenshot_delay_secs: u32,
+    pub include_cursor: bool,
 }
 
 /// Public DTO returned to the region selector webview.
@@ -34,6 +51,7 @@ pub struct RegionContext {
     pub monitor_width: u32,
     pub monitor_height: u32,
     pub scale_factor: f64,
+    pub purpose: RegionPurpose,
 }
 
 impl From<RegionSelectorContext> for RegionContext {
@@ -45,8 +63,66 @@ impl From<RegionSelectorContext> for RegionContext {
             monitor_width: value.monitor_width,
             monitor_height: value.monitor_height,
             scale_factor: value.scale_factor,
+            purpose: value.purpose,
         }
     }
+}
+
+/// Context of the monitor currently hosting the smart screenshot picker.
+#[derive(Clone, Debug)]
+pub struct ScreenshotPickerContext {
+    pub monitor_id: String,
+    pub monitor_x: i32,
+    pub monitor_y: i32,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
+    pub scale_factor: f64,
+    pub delay_secs: u32,
+    pub include_cursor: bool,
+}
+
+/// Context for the dimmed overlay shown while a region long screenshot is active.
+#[derive(Clone, Debug)]
+pub struct LongMaskContext {
+    pub monitor_id: String,
+    pub monitor_x: i32,
+    pub monitor_y: i32,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
+    pub scale_factor: f64,
+    pub region_x: i32,
+    pub region_y: i32,
+    pub region_width: u32,
+    pub region_height: u32,
+}
+
+/// Context for the fullscreen immersive screenshot editor window.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImmersiveContext {
+    pub record: ScreenshotRecord,
+    pub image_data: String,
+    pub monitor_id: String,
+    pub monitor_x: i32,
+    pub monitor_y: i32,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
+    pub scale_factor: f64,
+    pub rect: Option<RegionRect>,
+    #[serde(skip)]
+    pub host_picker: bool,
+}
+
+/// Saved main-window placement so the editor can temporarily morph the main
+/// window into an in-place editor at the captured region/window position.
+#[derive(Clone, Copy, Debug)]
+pub struct EditorWindowRestore {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub was_maximized: bool,
+    pub was_fullscreen: bool,
 }
 
 /// Application-wide state managed by Tauri.
@@ -54,6 +130,8 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub data_dir: PathBuf,
     pub thumbnail_dir: PathBuf,
+    /// Base directory for saved screenshots (`Pictures/AuroRec`).
+    pub screenshots_dir: PathBuf,
     pub settings: RwLock<Settings>,
     pub audio_monitor: AudioMonitor,
     pub shortcuts: Mutex<ShortcutRuntime>,
@@ -61,4 +139,10 @@ pub struct AppState {
     pub allow_exit: AtomicBool,
     pub manager: Arc<RecordingManager>,
     pub region_selector: Mutex<Option<RegionSelectorContext>>,
+    pub screenshot_picker: Mutex<Option<ScreenshotPickerContext>>,
+    pub long_mask: Mutex<Option<LongMaskContext>>,
+    pub long_preview: Mutex<Option<crate::screenshot::LongPreviewEvent>>,
+    pub long_shot: Mutex<Option<crate::screenshot::LongShotControl>>,
+    pub editor_window_restore: Mutex<Option<EditorWindowRestore>>,
+    pub immersive: Mutex<Option<ImmersiveContext>>,
 }

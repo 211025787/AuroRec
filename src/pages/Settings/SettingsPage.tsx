@@ -56,6 +56,9 @@ const SHORTCUT_ROWS: { action: keyof ShortcutSettings; label: string; descriptio
   { action: "toggleRecording", label: "开始 / 停止录制", description: "在任意界面快速开始或停止录制" },
   { action: "togglePause", label: "暂停 / 恢复录制", description: "暂停并继续当前录制，时间轴保持连续" },
   { action: "showWindow", label: "显示主窗口", description: "快速唤出 AuroRec 主窗口" },
+  { action: "screenshotRegion", label: "智能截图（窗口 / 区域 / 全屏）", description: "悬停窗口点击截窗口；桌面点击截全屏；拖动框选区域" },
+  { action: "screenshotFullscreen", label: "快捷截图（同智能截图）", description: "同样进入悬停选窗口 / 拖动框选区域的截图选择器" },
+  { action: "screenshotLong", label: "滚动长截图", description: "直接框选区域，松开后滚动鼠标滚轮即可截取长图" },
 ];
 
 export function SettingsPage() {

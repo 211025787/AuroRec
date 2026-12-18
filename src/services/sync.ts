@@ -6,7 +6,9 @@ import type {
   RecordingRecord,
   RecordingStateView,
   RecordingTick,
+  LongRegionSelection,
   RegionRect,
+  ScreenshotRecord,
   Settings,
   ShortcutStatus,
   WarningEvent,
@@ -15,6 +17,7 @@ import { useRecordingStore } from "../stores/recordingStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useAppResources } from "../stores/appResourcesStore";
+import { useScreenshotStore } from "../stores/screenshotStore";
 import { toast, useUiStore } from "../stores/uiStore";
 
 let recordingSync: Promise<void> | null = null;
@@ -76,6 +79,19 @@ export function startMainBridge(): Promise<void> {
         }),
         listen(EVENTS.exitRequested, () => {
           useUiStore.getState().setExitConfirmOpen(true);
+        }),
+        listen<ScreenshotRecord>(EVENTS.screenshotCaptured, (event) => {
+          useScreenshotStore.getState().handleCaptured(event.payload);
+        }),
+        listen<ScreenshotRecord>(EVENTS.screenshotRecordUpdated, (event) => {
+          const { imageData: _drop, ...record } = event.payload;
+          useScreenshotStore.getState().upsert(record as ScreenshotRecord);
+        }),
+        listen(EVENTS.screenshotLongRequest, () => {
+          useScreenshotStore.getState().handleLongRequest();
+        }),
+        listen<LongRegionSelection>(EVENTS.screenshotLongRegion, (event) => {
+          useScreenshotStore.getState().setLongRegion(event.payload);
         }),
       ]);
 

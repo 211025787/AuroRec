@@ -14,23 +14,30 @@ use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDIBits, GetMonitorInfoW, GetObjectW, BITMAP,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    GetObjectW, ReleaseDC, SelectObject, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
+    HDC, HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    mouse_event, GetAsyncKeyState, MOUSEEVENTF_WHEEL, VK_LBUTTON, VK_RBUTTON, VK_RETURN,
+};
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, FindWindowExW, GetClassNameW, GetCursorPos, GetIconInfo, GetWindowLongPtrW,
+    BringWindowToTop, DestroyIcon, DrawIconEx, EnumWindows, FindWindowExW, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
+    GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindowLongPtrW,
     GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetWindowDisplayAffinity, ShowWindow, GWL_EXSTYLE, GWL_STYLE, ICONINFO, MONITORINFOF_PRIMARY,
-    SW_RESTORE, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_CHILD, WS_EX_TOOLWINDOW,
+    IsWindowVisible, SetCursorPos, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, GWL_EXSTYLE, GWL_STYLE, ICONINFO,
+    SetWindowPos, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GA_ROOT, HICON, MONITORINFOF_PRIMARY, SM_CXCURSOR,
+    SM_CYCURSOR, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
+    SW_SHOW, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_CHILD, WS_EX_TOOLWINDOW,
 };
 use windows_capture::monitor::Monitor as CaptureMonitor;
 
@@ -61,6 +68,22 @@ pub struct WindowInfo {
     pub minimized: bool,
     /// PNG data URL of the application icon, when available.
     pub icon: Option<String>,
+}
+
+/// Pickable window entry used by the interactive screenshot picker, returned in
+/// Z-order (topmost first) with its visible physical screen rect.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickableWindow {
+    pub id: i64,
+    pub title: String,
+    pub process_name: String,
+    pub app_name: String,
+    pub icon: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 fn hwnd_from_i64(value: i64) -> HWND {
@@ -562,6 +585,123 @@ pub fn enumerate_windows() -> Vec<WindowInfo> {
     result
 }
 
+
+/// Enumerate capturable application windows in Z-order (topmost first) for the
+/// interactive screenshot picker. Minimized, cloaked, tool, shell and AuroRec's
+/// own windows are excluded.
+pub fn pickable_windows() -> Vec<PickableWindow> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<HWND>);
+        list.push(hwnd);
+        BOOL(1)
+    }
+    let mut handles: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut handles as *mut Vec<HWND> as isize));
+    }
+    let own_pid = std::process::id();
+    let mut result = Vec::new();
+    for hwnd in handles {
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                continue;
+            }
+            let styles = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if (styles & WS_CHILD.0 as isize) != 0 {
+                continue;
+            }
+            let ex_styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if (ex_styles & WS_EX_TOOLWINDOW.0 as isize) != 0 {
+                continue;
+            }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut c_void,
+                size_of::<u32>() as u32,
+            );
+            if cloaked != 0 {
+                continue;
+            }
+            let title = window_title(hwnd);
+            if title.is_empty() {
+                continue;
+            }
+            let class = window_class(hwnd);
+            let pid = window_pid(hwnd);
+            if pid == 0 || pid == own_pid {
+                continue;
+            }
+            let mut app_pid = pid;
+            if class == "ApplicationFrameWindow" {
+                if let Ok(child) = FindWindowExW(Some(hwnd), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) {
+                    if !child.0.is_null() {
+                        let child_pid = window_pid(child);
+                        if child_pid != 0 {
+                            app_pid = child_pid;
+                        }
+                    }
+                }
+            }
+            let image_path = process_image_path(app_pid).or_else(|| process_image_path(pid));
+            let process_name = image_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let lower = process_name.to_ascii_lowercase();
+            let stem = lower.strip_suffix(".exe").unwrap_or(lower.as_str());
+            if matches!(
+                stem,
+                "progman"
+                    | "shellhost"
+                    | "shellexperiencehost"
+                    | "searchhost"
+                    | "startmenuexperiencehost"
+                    | "textinputhost"
+                    | "lockapp"
+                    | "applicationframehost"
+            ) {
+                continue;
+            }
+            let id = hwnd.0 as isize as i64;
+            let Some((x, y, width, height)) = window_frame(id) else {
+                continue;
+            };
+            if width < 48 || height < 48 {
+                continue;
+            }
+            let app_name = image_path
+                .as_deref()
+                .and_then(file_description)
+                .unwrap_or_else(|| {
+                    if process_name.is_empty() {
+                        "未知应用".to_string()
+                    } else {
+                        Path::new(&process_name)
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| process_name.clone())
+                    }
+                });
+            let icon = image_path.as_deref().and_then(app_icon_data_url);
+            result.push(PickableWindow {
+                id,
+                title,
+                process_name,
+                app_name,
+                icon,
+                x,
+                y,
+                width,
+                height,
+            });
+        }
+    }
+    result
+}
+
 /// Physical bounds of the visible window frame (for mapping cursor coordinates).
 pub fn window_frame(hwnd: i64) -> Option<(i32, i32, u32, u32)> {
     let handle = hwnd_from_i64(hwnd);
@@ -592,6 +732,158 @@ pub fn window_frame(hwnd: i64) -> Option<(i32, i32, u32, u32)> {
     Some((rect.left, rect.top, width, height))
 }
 
+
+/// Fast GDI screen capture for a physical screen rectangle (top-down RGBA).
+/// Used for instant region/fullscreen screenshots and live region long captures.
+/// Returns `None` when BitBlt fails so callers can fall back to WGC.
+pub fn capture_screen_gdi(x: i32, y: i32, width: u32, height: u32, include_cursor: bool) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 || width > 16000 || height > 16000 {
+        return None;
+    }
+    unsafe {
+        let screen_dc = GetDC(None);
+        if screen_dc.0.is_null() {
+            return None;
+        }
+        let mem_dc = CreateCompatibleDC(Some(screen_dc));
+        if mem_dc.0.is_null() {
+            ReleaseDC(None, screen_dc);
+            return None;
+        }
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let dib = match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(bitmap) if !bitmap.0.is_null() && !bits.is_null() => bitmap,
+            _ => {
+                let _ = DeleteDC(mem_dc);
+                ReleaseDC(None, screen_dc);
+                return None;
+            }
+        };
+        let old = SelectObject(mem_dc, HGDIOBJ(dib.0));
+        let blt = BitBlt(
+            mem_dc,
+            0,
+            0,
+            width as i32,
+            height as i32,
+            Some(screen_dc),
+            x,
+            y,
+            ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0),
+        );
+        if blt.is_err() {
+            SelectObject(mem_dc, old);
+            let _ = DeleteObject(HGDIOBJ(dib.0));
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
+            return None;
+        }
+        if include_cursor {
+            let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+            if GetCursorInfo(&mut ci).is_ok()
+                && (ci.flags.0 & CURSOR_SHOWING.0) != 0
+                && !ci.hCursor.0.is_null()
+            {
+                let mut info = ICONINFO::default();
+                if GetIconInfo(HICON(ci.hCursor.0), &mut info).is_ok() {
+                    let cursor_w = GetSystemMetrics(SM_CXCURSOR).max(16);
+                    let cursor_h = GetSystemMetrics(SM_CYCURSOR).max(16);
+                    let dx = ci.ptScreenPos.x - info.xHotspot as i32 - x;
+                    let dy = ci.ptScreenPos.y - info.yHotspot as i32 - y;
+                    let _ = DrawIconEx(mem_dc, dx, dy, HICON(ci.hCursor.0), cursor_w, cursor_h, 0, None, DI_NORMAL);
+                    if !info.hbmColor.0.is_null() {
+                        let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
+                    }
+                    if !info.hbmMask.0.is_null() {
+                        let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
+                    }
+                }
+            }
+        }
+        let count = (width as usize).checked_mul(height as usize)?;
+        let source = std::slice::from_raw_parts(bits as *const u8, count * 4);
+        let mut rgba = vec![0u8; count * 4];
+        for i in 0..count {
+            let s = i * 4;
+            rgba[s] = source[s + 2];
+            rgba[s + 1] = source[s + 1];
+            rgba[s + 2] = source[s];
+            rgba[s + 3] = 255;
+        }
+        SelectObject(mem_dc, old);
+        let _ = DeleteObject(HGDIOBJ(dib.0));
+        let _ = DeleteDC(mem_dc);
+        ReleaseDC(None, screen_dc);
+        Some(rgba)
+    }
+}
+
+
+/// Outer Win32 window rectangle (including invisible resize borders).
+pub fn window_outer_rect(hwnd: i64) -> Option<(i32, i32, u32, u32)> {
+    let mut rect = RECT::default();
+    unsafe {
+        if GetWindowRect(hwnd_from_i64(hwnd), &mut rect).is_err() {
+            return None;
+        }
+    }
+    let width = (rect.right - rect.left).max(0) as u32;
+    let height = (rect.bottom - rect.top).max(0) as u32;
+    if width == 0 || height == 0 {
+        None
+    } else {
+        Some((rect.left, rect.top, width, height))
+    }
+}
+
+/// Set the outer Win32 window rectangle directly (exact physical pixels,
+/// bypassing Tauri/DPI inner-vs-outer conversions).
+pub fn set_window_outer_rect(hwnd: i64, x: i32, y: i32, width: u32, height: u32) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd_from_i64(hwnd),
+            None,
+            x,
+            y,
+            width as i32,
+            height as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+
+/// Raise a window to the top of the normal (non-topmost) Z-order without
+/// activating it, so our picker overlay keeps keyboard/mouse focus while the
+/// underlying window becomes visible through the selection hole.
+pub fn raise_window_no_activate(hwnd: i64) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd_from_i64(hwnd),
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// Restore a minimized window so it can be highlighted or captured.
 pub fn restore_window_if_minimized(hwnd: i64) {
     let handle = hwnd_from_i64(hwnd);
@@ -599,6 +891,66 @@ pub fn restore_window_if_minimized(hwnd: i64) {
         if IsWindowVisible(handle).as_bool() && IsIconic(handle).as_bool() {
             let _ = ShowWindow(handle, SW_RESTORE);
         }
+    }
+}
+
+
+/// Restore (if needed) and bring a target window to the foreground.
+pub fn bring_window_to_front(hwnd: i64) -> bool {
+    let handle = hwnd_from_i64(hwnd);
+    unsafe {
+        if !IsWindowVisible(handle).as_bool() {
+            let _ = ShowWindow(handle, SW_SHOW);
+        }
+        if IsIconic(handle).as_bool() {
+            let _ = ShowWindow(handle, SW_RESTORE);
+        }
+        if GetForegroundWindow() == handle {
+            return true;
+        }
+        let foreground = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(foreground, None);
+        let current = GetCurrentThreadId();
+        let attached = fg_thread != 0 && AttachThreadInput(current, fg_thread, true).as_bool();
+        let _ = BringWindowToTop(handle);
+        let result = SetForegroundWindow(handle).as_bool();
+        if attached {
+            let _ = AttachThreadInput(current, fg_thread, false);
+        }
+        GetForegroundWindow() == handle || result
+    }
+}
+
+/// Find the topmost capturable application window containing a screen point,
+/// ignoring AuroRec's own overlay windows and shell surfaces.
+pub fn pickable_window_at_point(x: i32, y: i32) -> Option<i64> {
+    pickable_windows()
+        .into_iter()
+        .find(|w| x >= w.x && x <= w.x + w.width as i32 && y >= w.y && y <= w.y + w.height as i32)
+        .map(|w| w.id)
+}
+
+/// Bring the top-level window under a screen point to the foreground.
+pub fn bring_window_at_point(x: i32, y: i32) -> bool {
+    unsafe {
+        let mut target = WindowFromPoint(POINT { x, y });
+        if target.0.is_null() {
+            return false;
+        }
+        let root = GetAncestor(target, GA_ROOT);
+        if !root.0.is_null() {
+            target = root;
+        }
+        bring_window_to_front(target.0 as isize as i64)
+    }
+}
+
+/// Move the cursor and send a vertical mouse wheel event at that point.
+/// Negative delta scrolls the content down.
+pub fn scroll_wheel_at(x: i32, y: i32, delta: i32) {
+    unsafe {
+        let _ = SetCursorPos(x, y);
+        mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
     }
 }
 
@@ -648,6 +1000,11 @@ pub fn mouse_left_down() -> bool {
 
 pub fn mouse_right_down() -> bool {
     ((unsafe { GetAsyncKeyState(VK_RBUTTON.0 as i32) } as u16) & 0x8000) != 0
+}
+
+/// Returns true while the Enter key is held (used to confirm long screenshots).
+pub fn enter_key_down() -> bool {
+    ((unsafe { GetAsyncKeyState(VK_RETURN.0 as i32) } as u16) & 0x8000) != 0
 }
 
 /// Returns `true` when the capture backend is available on this system.

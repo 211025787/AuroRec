@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type Page = "recorder" | "recordings" | "settings";
+export type Page = "recorder" | "screenshot" | "recordings" | "settings";
 export type ToastKind = "success" | "error" | "info" | "warning";
 
 export interface Toast {

@@ -1,0 +1,511 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AppWindow,
+  Camera,
+  Clock,
+  Crop,
+  FolderOpen,
+  ImageDown,
+  Monitor,
+  MousePointer2,
+  Pencil,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import { useAppResources } from "../../stores/appResourcesStore";
+import { useScreenshotStore, type ScreenshotTab } from "../../stores/screenshotStore";
+import { toast } from "../../stores/uiStore";
+import { errorText } from "../../utils/errors";
+import { Card, CardTitle } from "../../components/Card/Card";
+import { Button } from "../../components/Button/Button";
+import { Toggle } from "../../components/Toggle/Toggle";
+import { Select, type SelectOption } from "../../components/Select/Select";
+import { SegmentedControl, type SegmentedOption } from "../../components/SegmentedControl/SegmentedControl";
+import { WindowPicker } from "../../components/WindowPicker/WindowPicker";
+import {
+  openLongRegionSelector,
+  openScreenshotRegionSelector,
+  startLongScreenshot,
+  takeScreenshot,
+} from "../../services/screenshot";
+
+type CaptureMode = "fullscreen" | "window" | "region";
+
+const MODES: { id: CaptureMode; name: string; icon: typeof Monitor }[] = [
+  { id: "fullscreen", name: "整个屏幕", icon: Monitor },
+  { id: "window", name: "应用窗口", icon: AppWindow },
+  { id: "region", name: "自定义区域", icon: Crop },
+];
+
+const DELAY_OPTIONS: SegmentedOption<number>[] = [
+  { value: 0, label: "立即" },
+  { value: 3, label: "3 秒" },
+  { value: 5, label: "5 秒" },
+  { value: 10, label: "10 秒" },
+];
+
+const LONG_MODE_OPTIONS: SegmentedOption<"auto" | "manual">[] = [
+  { value: "auto", label: "自动滚动" },
+  { value: "manual", label: "手动辅助" },
+];
+
+const LONG_TARGET_OPTIONS: SegmentedOption<"window" | "region">[] = [
+  { value: "window", label: "应用窗口" },
+  { value: "region", label: "自定义区域" },
+];
+
+const TABS: { id: ScreenshotTab; label: string; icon: typeof Camera }[] = [
+  { id: "capture", label: "普通截图", icon: Camera },
+  { id: "long", label: "滚动长截图", icon: ImageDown },
+  { id: "records", label: "截图记录", icon: FolderOpen },
+];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function ScreenshotPage() {
+  const sources = useAppResources((state) => state.sources);
+  const refreshSources = useAppResources((state) => state.refreshSources);
+  const records = useScreenshotStore((state) => state.records);
+  const recordsLoading = useScreenshotStore((state) => state.loading);
+  const tab = useScreenshotStore((state) => state.tab);
+  const setTab = useScreenshotStore((state) => state.setTab);
+  const longRegion = useScreenshotStore((state) => state.longRegion);
+  const loadRecords = useScreenshotStore((state) => state.load);
+  const deleteRecord = useScreenshotStore((state) => state.deleteRecord);
+  const openEditor = useScreenshotStore((state) => state.openEditor);
+  const revealFile = useScreenshotStore((state) => state.revealFile);
+
+  const [mode, setMode] = useState<CaptureMode>("fullscreen");
+  const [monitorId, setMonitorId] = useState<string | null>(null);
+  const [windowId, setWindowId] = useState<number | null>(null);
+  const [delay, setDelay] = useState(0);
+  const [includeCursor, setIncludeCursor] = useState(true);
+  const [capturing, setCapturing] = useState(false);
+
+  const [longTarget, setLongTarget] = useState<"window" | "region">("window");
+  const [longMode, setLongMode] = useState<"auto" | "manual">("auto");
+  const [longWindowId, setLongWindowId] = useState<number | null>(null);
+  const [longBusy, setLongBusy] = useState(false);
+
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void refreshSources();
+    void loadRecords();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sources.monitors.length === 0) return;
+    if (!monitorId || !sources.monitors.some((item) => item.id === monitorId)) {
+      setMonitorId((sources.monitors.find((item) => item.isPrimary) ?? sources.monitors[0]).id);
+    }
+  }, [sources.monitors, monitorId]);
+
+  const monitors = sources.monitors;
+  const windows = sources.windows;
+  const activeMonitor = monitors.find((item) => item.id === monitorId) ?? monitors.find((item) => item.isPrimary) ?? monitors[0] ?? null;
+  const activeWindow = windows.find((item) => item.id === windowId) ?? null;
+  const activeLongWindow = windows.find((item) => item.id === longWindowId) ?? null;
+
+  const monitorOptions: SelectOption[] = useMemo(
+    () =>
+      monitors.map((item) => ({
+        value: item.id,
+        label: `${item.name}${item.isPrimary ? "（主显示器）" : ""}`,
+        description: `${item.width} × ${item.height}${Math.abs(item.scaleFactor - 1) > 0.01 ? ` · 缩放 ${Math.round(item.scaleFactor * 100)}%` : ""}`,
+      })),
+    [monitors],
+  );
+
+  const modeDescriptions: Record<CaptureMode, string> = {
+    fullscreen: activeMonitor ? `${activeMonitor.name} · ${activeMonitor.width}×${activeMonitor.height}` : "截取当前显示器",
+    window: activeWindow ? activeWindow.title : "截取指定应用窗口",
+    region: "在屏幕上框选任意区域",
+  };
+
+  const handleCapture = async () => {
+    if (capturing) return;
+    if (mode === "window" && windowId == null) {
+      toast("请选择要截图的应用窗口", "warning");
+      return;
+    }
+    if (mode === "region") {
+      try {
+        await openScreenshotRegionSelector(activeMonitor?.id ?? null, delay, includeCursor);
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+      return;
+    }
+    setCapturing(true);
+    try {
+      await takeScreenshot({
+        mode,
+        monitorId: mode === "fullscreen" ? activeMonitor?.id ?? null : null,
+        windowId: mode === "window" ? windowId : null,
+        delaySecs: delay,
+        includeCursor,
+      });
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      if (mountedRef.current) setCapturing(false);
+    }
+  };
+
+  const handleStartLong = async () => {
+    if (longBusy) return;
+    if (longTarget === "window" && longWindowId == null) {
+      toast("请选择要滚动截图的目标窗口", "warning");
+      return;
+    }
+    if (longTarget === "region" && !longRegion) {
+      toast("请先框选要滚动长截图的区域", "warning");
+      return;
+    }
+    setLongBusy(true);
+    try {
+      if (longTarget === "region" && longRegion) {
+        await startLongScreenshot({
+          target: "region",
+          monitorId: longRegion.monitorId,
+          region: longRegion.region,
+          mode: longMode,
+        });
+      } else {
+        await startLongScreenshot({ target: "window", windowId: longWindowId, mode: longMode });
+      }
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      if (mountedRef.current) setLongBusy(false);
+    }
+  };
+
+  const handleOpenLongRegion = async () => {
+    try {
+      await openLongRegionSelector(activeMonitor?.id ?? null);
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  };
+
+  const switchLongTarget = (next: "window" | "region") => {
+    setLongTarget(next);
+    if (next === "region") {
+      // Region long screenshots are primarily used with manual assisted scrolling.
+      setLongMode("manual");
+    }
+  };
+
+  return (
+    <div className="page anim-page">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">截图中心</h1>
+          <p className="page-subtitle">快速截图、滚动长截图与图片标注，全部保存在本地</p>
+        </div>
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="icon-button bordered"
+            title="刷新窗口与显示器列表"
+            onClick={() => {
+              void refreshSources();
+              void loadRecords();
+            }}
+          >
+            <RefreshCw size={16} strokeWidth={1.8} />
+          </button>
+        </div>
+      </header>
+
+      <div className="shot-tabs" role="tablist">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`shot-tab ${tab === item.id ? "active" : ""}`}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon size={15} strokeWidth={1.8} />
+              {item.label}
+              {item.id === "records" && records.length > 0 ? (
+                <span className="shot-tab-count">{records.length}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "capture" ? (
+        <div className="recorder-stack">
+          <Card>
+            <CardTitle hint="保持原始分辨率">截图范围</CardTitle>
+            <div className="mode-grid">
+              {MODES.map((item) => {
+                const Icon = item.icon;
+                const active = mode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`mode-card ${active ? "active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => setMode(item.id)}
+                  >
+                    <span className="mode-icon">
+                      <Icon size={17} strokeWidth={1.8} />
+                    </span>
+                    <span className="mode-name">{item.name}</span>
+                    <span className="mode-desc">{modeDescriptions[item.id]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mode-detail">
+              {mode === "fullscreen" ? (
+                <>
+                  <span className="mode-detail-label">截图显示器</span>
+                  <Select
+                    value={activeMonitor?.id ?? null}
+                    options={monitorOptions}
+                    onChange={(value) => setMonitorId(value)}
+                    placeholder="选择显示器"
+                    emptyText="未检测到显示器"
+                  />
+                </>
+              ) : null}
+              {mode === "window" ? (
+                <>
+                  <span className="mode-detail-label">截图窗口</span>
+                  <WindowPicker
+                    windows={windows}
+                    value={windowId}
+                    onPick={(picked) => setWindowId(picked.id)}
+                    placeholder="选择要截图的应用窗口"
+                  />
+                </>
+              ) : null}
+              {mode === "region" && (
+                <>
+                  <span className="mode-detail-label">截图区域</span>
+                  <span className="mode-detail-info">
+                    <Crop size={14} strokeWidth={1.8} />
+                    全屏框选任意区域，支持比例锁定
+                  </span>
+                </>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardTitle>截图选项</CardTitle>
+            <div className="setting-rows">
+              <div className="setting-row">
+                <div className="row-icon enabled">
+                  <Clock size={17} strokeWidth={1.8} />
+                </div>
+                <div className="row-main">
+                  <span className="row-title">延时截图</span>
+                  <span className="row-desc">倒计时期间可切换窗口准备画面，倒计时不会出现在截图中</span>
+                </div>
+                <div className="row-control">
+                  <SegmentedControl options={DELAY_OPTIONS} value={delay} onChange={setDelay} />
+                </div>
+              </div>
+              <div className="setting-row">
+                <div className={`row-icon ${includeCursor ? "enabled" : ""}`}>
+                  <MousePointer2 size={17} strokeWidth={1.8} />
+                </div>
+                <div className="row-main">
+                  <span className="row-title">包含鼠标指针</span>
+                  <span className="row-desc">在截图中保留当前鼠标光标</span>
+                </div>
+                <div className="row-control">
+                  <Toggle checked={includeCursor} onChange={setIncludeCursor} ariaLabel="包含鼠标指针" />
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <div className="record-action">
+            <Button variant="primary" size="xl" className="record-button" loading={capturing} onClick={() => void handleCapture()}>
+              <Camera size={18} />
+              开始截图
+            </Button>
+            <p className="record-hint">
+              截图后会自动打开编辑器，并保存到 图片\AuroRec\Screenshots
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "long" ? (
+        <div className="recorder-stack">
+          <Card>
+            <CardTitle hint="仅支持垂直方向">长截图目标</CardTitle>
+            <div className="shot-long-target-switch">
+              <SegmentedControl options={LONG_TARGET_OPTIONS} value={longTarget} onChange={switchLongTarget} />
+            </div>
+            <div className="mode-detail shot-long-detail">
+              {longTarget === "window" ? (
+                <>
+                  <span className="mode-detail-label">目标窗口</span>
+                  <WindowPicker
+                    windows={windows}
+                    value={longWindowId}
+                    onPick={(picked) => setLongWindowId(picked.id)}
+                    placeholder="选择可以滚动的应用窗口"
+                    emptyText="没有找到可截图的应用窗口，点击右上角刷新"
+                  />
+                </>
+              ) : (
+                <>
+                  <span className="mode-detail-label">截图区域</span>
+                  {longRegion ? (
+                    <span className="mode-detail-info">
+                      <Crop size={14} strokeWidth={1.8} />
+                      {longRegion.region.width} × {longRegion.region.height}
+                    </span>
+                  ) : (
+                    <span className="mode-detail-info shot-region-empty">尚未框选区域</span>
+                  )}
+                  <span className="mode-detail-spacer" />
+                  <Button variant={longRegion ? "secondary" : "primary"} size="sm" onClick={() => void handleOpenLongRegion()}>
+                    <Crop size={13} />
+                    {longRegion ? "重新框选" : "框选区域"}
+                  </Button>
+                </>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardTitle>滚动方式</CardTitle>
+            <div className="setting-rows">
+              <div className="setting-row">
+                <div className="row-icon enabled">
+                  <ImageDown size={17} strokeWidth={1.8} />
+                </div>
+                <div className="row-main">
+                  <span className="row-title">{longMode === "auto" ? "自动滚动拼接" : "手动辅助拼接"}</span>
+                  <span className="row-desc">
+                    {longMode === "auto"
+                      ? longTarget === "region"
+                        ? "自动滚动框选区域内的内容，识别重叠并去除重复部分"
+                        : "自动滚动目标窗口，识别前后画面重叠区域并去除重复内容"
+                      : longTarget === "region"
+                        ? "框选区域后自动开始：在区域内向下滚动滚轮即自动拼接，完成后按 Enter 或点击“确定”进入编辑"
+                        : "在目标窗口手动向下滚动，点击悬浮条上的“下一屏”捕捉并智能拼接"}
+                  </span>
+                </div>
+                <div className="row-control">
+                  <SegmentedControl options={LONG_MODE_OPTIONS} value={longMode} onChange={setLongMode} />
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <div className="record-action">
+            <Button variant="primary" size="xl" className="record-button" loading={longBusy} onClick={() => void handleStartLong()}>
+              <ImageDown size={18} />
+              开始滚动长截图
+            </Button>
+            <p className="record-hint">
+              {longTarget === "region"
+                ? longRegion
+                  ? longMode === "manual"
+                    ? `已框选区域 ${longRegion.region.width}×${longRegion.region.height}；重新框选后自动开始，滚动滚轮即拼接，按 Enter 或“确定”进入编辑`
+                    : `将在框选区域 ${longRegion.region.width}×${longRegion.region.height} 内自动滚动并拼接长图`
+                  : "请先框选需要滚动截图的屏幕区域"
+                : activeLongWindow
+                  ? `将在「${activeLongWindow.appName}」中${longMode === "manual" ? "手动滚动并" : "自动滚动并"}拼接为长图`
+                  : "开始后主窗口会自动隐藏，右上角悬浮条可随时完成或取消"}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "records" ? (
+        <div className="shot-records">
+          {records.length === 0 ? (
+            <div className="shot-empty">
+              <div className="shot-empty-icon">
+                <Camera size={26} strokeWidth={1.7} />
+              </div>
+              <h3>还没有截图</h3>
+              <p>截图完成后会自动保存在这里，支持二次编辑、定位与删除。</p>
+              <Button variant="primary" onClick={() => setTab("capture")}>
+                <Camera size={15} />
+                去截图
+              </Button>
+            </div>
+          ) : (
+            <div className="shots-grid">
+              {records.map((record) => (
+                <div key={record.id} className="shot-card">
+                  <button type="button" className="shot-thumb-wrap" onClick={() => void openEditor(record)}>
+                    {record.thumbnail ? (
+                      <img className="shot-thumb" src={record.thumbnail} alt={record.filename} draggable={false} />
+                    ) : (
+                      <div className="shot-thumb shot-thumb-placeholder">
+                        <Camera size={24} />
+                      </div>
+                    )}
+                    <span className={`shot-kind-badge ${record.kind === "long" ? "long-shot-badge" : ""}`}>
+                      {record.kind === "long" ? "长图" : "截图"}
+                    </span>
+                    <span className="shot-thumb-hover">
+                      <Pencil size={15} />
+                      编辑
+                    </span>
+                  </button>
+                  <div className="shot-card-body">
+                    <div className="shot-card-name" title={record.filename}>
+                      {record.filename}
+                    </div>
+                    <div className="shot-card-meta">
+                      {formatTime(record.createdAt)} · {record.width}×{record.height} · {formatBytes(record.fileSize)}
+                    </div>
+                    <div className="shot-card-actions">
+                      <button type="button" title="编辑" onClick={() => void openEditor(record)}>
+                        <Pencil size={14} />
+                      </button>
+                      <button type="button" title="在文件夹中定位" onClick={() => void revealFile(record.id)}>
+                        <FolderOpen size={14} />
+                      </button>
+                      <button type="button" className="danger" title="删除" onClick={() => void deleteRecord(record.id)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {recordsLoading ? <div className="shot-record-loading">正在刷新截图记录…</div> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

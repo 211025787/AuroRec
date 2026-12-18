@@ -1,8 +1,9 @@
-import { CircleDot, Film, Settings } from "lucide-react";
+import { Camera, CircleDot, Film, Settings } from "lucide-react";
 import { useUiStore, type Page } from "../../stores/uiStore";
 
 const NAV_ITEMS: { id: Page; label: string; icon: typeof CircleDot }[] = [
   { id: "recorder", label: "录制", icon: CircleDot },
+  { id: "screenshot", label: "截图", icon: Camera },
   { id: "recordings", label: "录制记录", icon: Film },
   { id: "settings", label: "设置", icon: Settings },
 ];

@@ -86,11 +86,17 @@ pub enum ThemeSetting {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct ShortcutSettings {
     pub toggle_recording: String,
     pub toggle_pause: String,
     pub show_window: String,
+    /// Region screenshot (default Ctrl+Shift+A).
+    pub screenshot_region: String,
+    /// Fullscreen screenshot (default Ctrl+Shift+S).
+    pub screenshot_fullscreen: String,
+    /// Open scrolling long screenshot (default Ctrl+Shift+L).
+    pub screenshot_long: String,
 }
 
 impl Default for ShortcutSettings {
@@ -98,7 +104,11 @@ impl Default for ShortcutSettings {
         Self {
             toggle_recording: "Ctrl+Shift+R".to_string(),
             toggle_pause: "Ctrl+Shift+P".to_string(),
-            show_window: "Ctrl+Shift+A".to_string(),
+            // Ctrl+Shift+A is reserved for region screenshot by default.
+            show_window: "Ctrl+Shift+Alt+W".to_string(),
+            screenshot_region: "Ctrl+Shift+A".to_string(),
+            screenshot_fullscreen: "Ctrl+Shift+S".to_string(),
+            screenshot_long: "Ctrl+Shift+L".to_string(),
         }
     }
 }
@@ -224,6 +234,23 @@ impl Settings {
         if self.shortcuts.show_window.trim().is_empty() {
             self.shortcuts.show_window = ShortcutSettings::default().show_window;
         }
+        if self.shortcuts.screenshot_region.trim().is_empty() {
+            self.shortcuts.screenshot_region = ShortcutSettings::default().screenshot_region;
+        }
+        if self.shortcuts.screenshot_fullscreen.trim().is_empty() {
+            self.shortcuts.screenshot_fullscreen = ShortcutSettings::default().screenshot_fullscreen;
+        }
+        if self.shortcuts.screenshot_long.trim().is_empty() {
+            self.shortcuts.screenshot_long = ShortcutSettings::default().screenshot_long;
+        }
+        // Migrate legacy defaults where "显示主窗口" used Ctrl+Shift+A, which
+        // now belongs to region screenshot by default.
+        let norm = |v: &str| crate::shortcuts::normalize_shortcut(v);
+        if norm(&self.shortcuts.show_window) == "CTRL+SHIFT+A"
+            && norm(&self.shortcuts.show_window) == norm(&self.shortcuts.screenshot_region)
+        {
+            self.shortcuts.show_window = "Ctrl+Shift+Alt+W".to_string();
+        }
     }
 }
 
@@ -244,6 +271,9 @@ mod tests {
         assert!(!s.recording.mouse_trail);
         assert_eq!(s.shortcuts.toggle_recording, "Ctrl+Shift+R");
         assert_eq!(s.shortcuts.toggle_pause, "Ctrl+Shift+P");
+        assert_eq!(s.shortcuts.screenshot_region, "Ctrl+Shift+A");
+        assert_eq!(s.shortcuts.screenshot_fullscreen, "Ctrl+Shift+S");
+        assert_eq!(s.shortcuts.screenshot_long, "Ctrl+Shift+L");
         assert_eq!(s.theme, ThemeSetting::Light);
         assert!(s.minimize_on_record);
         assert!(s.close_to_tray);
@@ -258,6 +288,17 @@ mod tests {
         assert_eq!(s.recording.mode, RecordMode::Region);
         assert_eq!(s.theme, ThemeSetting::Dark);
         assert!(s.recording.show_cursor);
+    }
+
+    #[test]
+    fn legacy_shortcuts_get_new_defaults_and_avoid_conflict() {
+        let json = r#"{"shortcuts":{"toggleRecording":"Ctrl+Shift+R","togglePause":"Ctrl+Shift+P","showWindow":"Ctrl+Shift+A"}}"#;
+        let mut s: Settings = serde_json::from_str(json).unwrap();
+        s.normalize();
+        assert_eq!(s.shortcuts.screenshot_region, "Ctrl+Shift+A");
+        assert_eq!(s.shortcuts.show_window, "Ctrl+Shift+Alt+W");
+        assert_eq!(s.shortcuts.screenshot_fullscreen, "Ctrl+Shift+S");
+        assert_eq!(s.shortcuts.screenshot_long, "Ctrl+Shift+L");
     }
 
     #[test]

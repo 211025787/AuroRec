@@ -5,7 +5,7 @@ use chrono::Local;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::error::{AppError, AppResult};
-use crate::storage::RecordingRecord;
+use crate::storage::{RecordingRecord, ScreenshotRecord};
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS recordings (
@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
     updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS screenshots (
+    id              TEXT PRIMARY KEY,
+    filename        TEXT NOT NULL,
+    file_path       TEXT NOT NULL,
+    thumbnail_path  TEXT,
+    width           INTEGER DEFAULT 0,
+    height          INTEGER DEFAULT 0,
+    file_size       INTEGER DEFAULT 0,
+    kind            TEXT DEFAULT 'screenshot',
+    created_at      TEXT NOT NULL
 );
 "#;
 
@@ -121,6 +133,79 @@ impl Database {
         Ok(())
     }
 
+
+    pub fn list_screenshots(&self) -> AppResult<Vec<ScreenshotRecord>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, filename, file_path, thumbnail_path, width, height, file_size, kind, created_at \
+             FROM screenshots ORDER BY created_at DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map([], row_to_screenshot)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_screenshot(&self, id: &str) -> AppResult<Option<ScreenshotRecord>> {
+        let conn = self.lock()?;
+        let record = conn
+            .query_row(
+                "SELECT id, filename, file_path, thumbnail_path, width, height, file_size, kind, created_at \
+                 FROM screenshots WHERE id = ?1",
+                params![id],
+                row_to_screenshot,
+            )
+            .optional()?;
+        Ok(record)
+    }
+
+    pub fn insert_screenshot(&self, record: &ScreenshotRecord) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO screenshots (id, filename, file_path, thumbnail_path, width, height, file_size, kind, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                record.id,
+                record.filename,
+                record.file_path,
+                record.thumbnail_path,
+                record.width as i64,
+                record.height as i64,
+                record.file_size as i64,
+                record.kind,
+                record.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_screenshot_meta(
+        &self,
+        id: &str,
+        width: u32,
+        height: u32,
+        file_size: u64,
+        thumbnail_path: Option<&str>,
+    ) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE screenshots SET width = ?2, height = ?3, file_size = ?4, thumbnail_path = ?5 WHERE id = ?1",
+            params![id, width as i64, height as i64, file_size as i64, thumbnail_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_screenshot_row(&self, id: &str) -> AppResult<Option<ScreenshotRecord>> {
+        let record = self.get_screenshot(id)?;
+        if record.is_some() {
+            let conn = self.lock()?;
+            conn.execute("DELETE FROM screenshots WHERE id = ?1", params![id])?;
+        }
+        Ok(record)
+    }
+
     pub fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
         let conn = self.lock()?;
         let value = conn
@@ -139,6 +224,21 @@ impl Database {
         )?;
         Ok(())
     }
+}
+
+
+fn row_to_screenshot(row: &Row<'_>) -> rusqlite::Result<ScreenshotRecord> {
+    Ok(ScreenshotRecord {
+        id: row.get(0)?,
+        filename: row.get(1)?,
+        file_path: row.get(2)?,
+        thumbnail_path: row.get(3)?,
+        width: row.get::<_, i64>(4)?.max(0) as u32,
+        height: row.get::<_, i64>(5)?.max(0) as u32,
+        file_size: row.get::<_, i64>(6)?.max(0) as u64,
+        kind: row.get(7)?,
+        created_at: row.get(8)?,
+    })
 }
 
 fn row_to_record(row: &Row<'_>) -> rusqlite::Result<RecordingRecord> {
@@ -208,6 +308,32 @@ mod tests {
         assert_eq!(removed.id, "rec-1");
         assert!(db.get_recording("rec-1").unwrap().is_none());
 
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn screenshot_crud_roundtrip() {
+        let path = temp_db_path("shots");
+        let db = Database::open(&path).unwrap();
+        let record = ScreenshotRecord {
+            id: "shot-1".into(),
+            filename: "2026-12-16_22-00-00_截图.png".into(),
+            file_path: "C:/Pictures/AuroRec/Screenshots/a.png".into(),
+            thumbnail_path: Some("C:/thumb/a.jpg".into()),
+            width: 1920,
+            height: 1080,
+            file_size: 123456,
+            kind: "screenshot".into(),
+            created_at: "2026-12-16T22:00:00+08:00".into(),
+        };
+        db.insert_screenshot(&record).unwrap();
+        assert_eq!(db.get_screenshot("shot-1").unwrap().unwrap(), record);
+        assert_eq!(db.list_screenshots().unwrap().len(), 1);
+        db.update_screenshot_meta("shot-1", 100, 200, 99, None).unwrap();
+        let updated = db.get_screenshot("shot-1").unwrap().unwrap();
+        assert_eq!((updated.width, updated.height, updated.file_size), (100, 200, 99));
+        assert!(db.delete_screenshot_row("shot-1").unwrap().is_some());
+        assert!(db.list_screenshots().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

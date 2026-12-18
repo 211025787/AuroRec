@@ -4,6 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./app/App";
 import { RecordingToolbar } from "./components/RecordingToolbar/RecordingToolbar";
 import { RegionSelector } from "./pages/RegionSelector/RegionSelector";
+import { ShotOverlay } from "./components/ShotOverlay/ShotOverlay";
+import { ScreenshotPicker } from "./pages/ScreenshotPicker/ScreenshotPicker";
+import { LongShotMask } from "./components/LongShotMask/LongShotMask";
+import { LongPreview } from "./components/LongPreview/LongPreview";
+import { ImmersiveEditor } from "./pages/ImmersiveEditor/ImmersiveEditor";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/animations.css";
@@ -33,6 +38,36 @@ if (label === "toolbar") {
   root.render(
     <React.StrictMode>
       <RegionSelector />
+    </React.StrictMode>,
+  );
+} else if (label === "shot-overlay") {
+  root.render(
+    <React.StrictMode>
+      <ShotOverlay />
+    </React.StrictMode>,
+  );
+} else if (label === "shot-picker") {
+  root.render(
+    <React.StrictMode>
+      <ScreenshotPicker />
+    </React.StrictMode>,
+  );
+} else if (label === "long-mask") {
+  root.render(
+    <React.StrictMode>
+      <LongShotMask />
+    </React.StrictMode>,
+  );
+} else if (label === "long-preview") {
+  root.render(
+    <React.StrictMode>
+      <LongPreview />
+    </React.StrictMode>,
+  );
+} else if (label === "shot-immersive") {
+  root.render(
+    <React.StrictMode>
+      <ImmersiveEditor />
     </React.StrictMode>,
   );
 } else {

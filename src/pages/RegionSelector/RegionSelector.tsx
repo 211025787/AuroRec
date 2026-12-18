@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Check, X } from "lucide-react";
 import type { RegionContext } from "../../types";
 import { cancelRegionSelector, getRegionContext, setPendingRegion } from "../../services/capture";
+import { confirmLongRegion, confirmScreenshotRegion } from "../../services/screenshot";
 import { errorText } from "../../utils/errors";
 
 interface CssRect {
@@ -29,6 +30,7 @@ const RATIOS: { label: string; value: number | null }[] = [
   { label: "16:10", value: 16 / 10 },
   { label: "4:3", value: 4 / 3 },
   { label: "1:1", value: 1 },
+  { label: "3:2", value: 3 / 2 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -163,40 +165,58 @@ export function RegionSelector() {
     void cancelRegionSelector().catch(() => {});
   }, []);
 
-  const confirm = useCallback(async () => {
-    const current = selRef.current;
-    if (!current || !ctx || confirming) return;
-    const w = Math.max(1, ctx.monitorWidth);
-    const h = Math.max(1, ctx.monitorHeight);
-    const kx = w / Math.max(1, viewport.width);
-    const ky = h / Math.max(1, viewport.height);
-    const physX = clamp(Math.round(current.x * kx), 0, w - 16);
-    const physY = clamp(Math.round(current.y * ky), 0, h - 16);
-    const physW = clamp(Math.round(current.w * kx), 16, w - physX);
-    const physH = clamp(Math.round(current.h * ky), 16, h - physY);
-    setConfirming(true);
-    setError(null);
-    try {
-      await setPendingRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
-    } catch (err) {
-      setError(errorText(err));
-      setConfirming(false);
-    }
-  }, [ctx, confirming, viewport.width, viewport.height]);
+  const confirmSelection = useCallback(
+    async (target?: CssRect) => {
+      const current = target ?? selRef.current;
+      if (!current || !ctx || confirming) return;
+      const w = Math.max(1, ctx.monitorWidth);
+      const h = Math.max(1, ctx.monitorHeight);
+      const kx = w / Math.max(1, viewport.width);
+      const ky = h / Math.max(1, viewport.height);
+      const physX = clamp(Math.round(current.x * kx), 0, w - 16);
+      const physY = clamp(Math.round(current.y * ky), 0, h - 16);
+      const physW = clamp(Math.round(current.w * kx), 16, w - physX);
+      const physH = clamp(Math.round(current.h * ky), 16, h - physY);
+      setConfirming(true);
+      setError(null);
+      try {
+        if (ctx.purpose === "screenshot") {
+          // Overlay is dismissed by the backend; the editor opens via event.
+          await confirmScreenshotRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
+        } else if (ctx.purpose === "longregion") {
+          await confirmLongRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
+        } else {
+          await setPendingRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
+        }
+      } catch (err) {
+        setError(errorText(err));
+        setConfirming(false);
+      }
+    },
+    [ctx, confirming, viewport.width, viewport.height],
+  );
+
+  const confirm = useCallback(() => confirmSelection(), [confirmSelection]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const recording = !ctx || ctx.purpose === "recording";
       if (event.key === "Escape") {
         event.preventDefault();
-        cancel();
+        // Screenshot / long-region selectors are cancelled with right click.
+        if (recording) cancel();
       } else if (event.key === "Enter") {
-        event.preventDefault();
-        void confirm();
+        if (recording) {
+          event.preventDefault();
+          void confirm();
+        } else {
+          event.preventDefault();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cancel, confirm]);
+  }, [cancel, confirm, ctx]);
 
   const chooseRatio = (value: number | null) => {
     setRatio(value);
@@ -307,9 +327,25 @@ export function RegionSelector() {
     setSel((current) => {
       if (!current) return null;
       if (current.w < MIN_CSS * 0.75 || current.h < MIN_CSS * 0.75) return null;
-      return current;
+      // Return a new object so the auto-confirm effect re-runs after pointerup.
+      return { ...current };
     });
   };
+
+  const autoConfirmStartedRef = useRef(false);
+  useEffect(() => {
+    autoConfirmStartedRef.current = false;
+  }, [ctx?.monitorId, ctx?.purpose]);
+
+  // Screenshot and long-region selectors proceed immediately when the drag
+  // finishes: normal screenshots capture right away, long screenshots start
+  // scrolling capture immediately — no confirmation step needed.
+  useEffect(() => {
+    const autoConfirm = ctx?.purpose === "screenshot" || ctx?.purpose === "longregion";
+    if (!autoConfirm || !sel || dragRef.current || confirming || autoConfirmStartedRef.current) return;
+    autoConfirmStartedRef.current = true;
+    void confirmSelection(sel);
+  }, [ctx?.purpose, sel, confirming, confirmSelection]);
 
   if (loadError) {
     return (
@@ -330,19 +366,36 @@ export function RegionSelector() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
     >
       {!sel ? <div className="region-dim" /> : null}
 
       {!sel ? (
         <div className="region-hint">
-          <span>拖动鼠标框选录制区域</span>
+          <span>
+            {ctx?.purpose === "screenshot"
+              ? "拖动鼠标框选截图区域，松开即截图"
+              : ctx?.purpose === "longregion"
+                ? "拖动鼠标框选长截图区域，松开后直接开始滚动截取"
+                : "拖动鼠标框选录制区域"}
+          </span>
           <span style={{ opacity: 0.45 }}>·</span>
           <span>
-            按 <kbd>Esc</kbd> 取消
+            {ctx?.purpose === "recording" || !ctx ? (
+              <>
+                按 <kbd>Esc</kbd> 取消
+              </>
+            ) : (
+              "右键取消"
+            )}
           </span>
         </div>
       ) : (
         <>
+          {ctx?.purpose === "recording" ? (
           <div className="region-bar" onPointerDown={(event) => event.stopPropagation()}>
             <div className="region-bar-group">
               {RATIOS.map((item) => (
@@ -381,6 +434,7 @@ export function RegionSelector() {
               确定
             </button>
           </div>
+          ) : null}
 
           <div
             className="region-selection"

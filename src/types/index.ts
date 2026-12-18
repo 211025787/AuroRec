@@ -40,6 +40,9 @@ export interface ShortcutSettings {
   toggleRecording: string;
   togglePause: string;
   showWindow: string;
+  screenshotRegion: string;
+  screenshotFullscreen: string;
+  screenshotLong: string;
 }
 
 export interface Settings {
@@ -161,6 +164,7 @@ export interface RegionContext {
   monitorWidth: number;
   monitorHeight: number;
   scaleFactor: number;
+  purpose: "recording" | "screenshot" | "longregion";
 }
 
 export interface RegionSelectionRequest {
@@ -169,4 +173,117 @@ export interface RegionSelectionRequest {
   y: number;
   width: number;
   height: number;
+}
+
+export interface ScreenshotRecord {
+  id: string;
+  filename: string;
+  filePath: string;
+  thumbnailPath: string | null;
+  width: number;
+  height: number;
+  fileSize: number;
+  kind: string;
+  createdAt: string;
+  thumbnail: string | null;
+  imageData?: string | null;
+}
+
+export interface TakeScreenshotRequest {
+  mode: "fullscreen" | "window" | "region";
+  monitorId?: string | null;
+  windowId?: number | null;
+  region?: RegionRect | null;
+  delaySecs?: number;
+  includeCursor?: boolean;
+}
+
+export interface LongRegionSelection {
+  monitorId: string;
+  region: RegionRect;
+}
+
+export interface LongShotRequest {
+  target: "window" | "region";
+  windowId?: number | null;
+  monitorId?: string | null;
+  region?: RegionRect | null;
+  mode: "auto" | "manual";
+}
+
+export interface ScreenshotOverlayEvent {
+  kind: "countdown" | "long-progress";
+  seconds?: number;
+  mode?: "auto" | "manual";
+  step?: number;
+  height?: number;
+  status?: string;
+  message?: string;
+  autoCapture?: boolean;
+}
+
+export interface PickableWindow {
+  id: number;
+  title: string;
+  processName: string;
+  appName: string;
+  icon: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ScreenshotPickerContext {
+  monitorId: string;
+  x: number;
+  y: number;
+  monitorWidth: number;
+  monitorHeight: number;
+  scaleFactor: number;
+  delaySecs: number;
+  includeCursor: boolean;
+  cursorX?: number | null;
+  cursorY?: number | null;
+  windows: PickableWindow[];
+}
+
+export interface PickScreenshotRequest {
+  windowId?: number | null;
+  region?: RegionRect | null;
+  monitorId?: string | null;
+  delaySecs?: number;
+  includeCursor?: boolean;
+}
+
+export interface LongMaskContext {
+  monitorId: string;
+  x: number;
+  y: number;
+  monitorWidth: number;
+  monitorHeight: number;
+  scaleFactor: number;
+  regionX: number;
+  regionY: number;
+  regionWidth: number;
+  regionHeight: number;
+}
+
+export interface LongPreviewEvent {
+  dataUrl: string;
+  width: number;
+  height: number;
+  step: number;
+}
+
+export interface ImmersiveContext {
+  record: ScreenshotRecord;
+  imageData: string;
+  monitorId: string;
+  monitorX: number;
+  monitorY: number;
+  monitorWidth: number;
+  monitorHeight: number;
+  scaleFactor: number;
+  rect: RegionRect | null;
 }

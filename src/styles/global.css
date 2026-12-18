@@ -2536,3 +2536,1618 @@ html[data-surface="toolbar"] #root {
 .hidden {
   display: none !important;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Screenshot center                                                   */
+/* ------------------------------------------------------------------ */
+.shot-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.shot-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.shot-tab:hover {
+  color: var(--text);
+}
+
+.shot-tab.active {
+  background: var(--card);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.shot-tab-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+}
+
+.shot-long-detail {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.shot-long-target-switch {
+  margin-top: 2px;
+}
+
+.shot-region-empty {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.shot-records {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.shot-card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.shot-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-pop);
+}
+
+.shot-thumb-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.shot-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.shot-thumb-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+.shot-kind-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.72);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+}
+
+.long-shot-badge {
+  background: rgba(10, 132, 255, 0.86);
+}
+
+.shot-thumb-hover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.32);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.shot-thumb-wrap:hover .shot-thumb-hover {
+  opacity: 1;
+}
+
+.shot-card-body {
+  padding: 9px 12px 10px;
+}
+
+.shot-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card-meta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.shot-card-actions button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  background: var(--fill);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.shot-card-actions button:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.shot-card-actions button.danger:hover {
+  background: rgba(255, 69, 58, 0.14);
+  color: #ff453a;
+}
+
+.shot-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 54px 20px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.shot-empty-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.shot-empty h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.shot-empty p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  max-width: 320px;
+}
+
+.shot-record-loading {
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 8px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Screenshot floating status overlay                                  */
+/* ------------------------------------------------------------------ */
+html[data-surface="shot-overlay"],
+html[data-surface="shot-overlay"] body,
+html[data-surface="shot-overlay"] #root {
+  background: transparent !important;
+}
+
+.shot-overlay-root {
+  width: 100vw;
+  height: 100vh;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  font-family: var(--font-sans);
+}
+
+.shot-overlay-pill {
+  height: 48px;
+  max-width: 100%;
+  padding: 0 10px 0 14px;
+  border-radius: 24px;
+  background: rgba(28, 28, 30, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.shot-overlay-pill.countdown {
+  padding: 0 18px 0 12px;
+  gap: 8px;
+}
+
+.shot-countdown-number {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #0a84ff;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-countdown-label {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shot-overlay-spinner {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #4da3ff;
+  animation: spin 0.8s linear infinite;
+}
+
+.shot-overlay-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.shot-overlay-title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shot-overlay-sub {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shot-overlay-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.shot-overlay-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.shot-overlay-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.shot-overlay-btn:disabled {
+  opacity: 0.5;
+}
+
+.shot-overlay-btn.primary {
+  background: #0a84ff;
+}
+
+.shot-overlay-btn.primary:hover {
+  background: #2a93ff;
+}
+
+.shot-overlay-btn.icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------------ */
+/* Screenshot editor                                                   */
+/* ------------------------------------------------------------------ */
+.shot-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 16, 18, 0.96);
+  color: #fff;
+  font-family: var(--font-sans);
+}
+
+.shot-editor-header {
+  flex-shrink: 0;
+  height: 50px;
+  padding: 0 14px 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.shot-editor-file {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.shot-editor-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 420px;
+}
+
+.shot-editor-meta {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.shot-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.shot-editor-action {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.15s ease;
+}
+
+.shot-editor-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.19);
+}
+
+.shot-editor-action:disabled {
+  opacity: 0.5;
+}
+
+.shot-editor-action.primary {
+  background: #0a84ff;
+}
+
+.shot-editor-action.primary:hover:not(:disabled) {
+  background: #2a93ff;
+}
+
+.shot-editor-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.shot-editor-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.shot-editor-toolbar {
+  position: relative;
+  z-index: 30;
+  flex-shrink: 0;
+  min-height: 46px;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.shot-editor-text-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shot-editor-font-picker {
+  position: relative;
+}
+
+.shot-editor-font-trigger {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.shot-editor-font-trigger:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.shot-editor-font-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 148px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: #2a2a2e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.shot-editor-font-option {
+  display: block;
+  width: 100%;
+  padding: 5px 9px;
+  border-radius: 6px;
+  text-align: left;
+  color: #fff;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.shot-editor-font-option:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.shot-editor-font-option.active {
+  background: #0a84ff;
+}
+
+.shot-editor-font-size {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.shot-editor-font-size button {
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+
+.shot-editor-font-size button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.shot-editor-font-size-value {
+  min-width: 40px;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.86);
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-editor-tools,
+.shot-editor-colors,
+.shot-editor-sizes,
+.shot-editor-history {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shot-editor-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 0 2px;
+}
+
+.shot-tool-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.78);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.shot-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.shot-tool-btn.active {
+  background: #0a84ff;
+  color: #fff;
+}
+
+.shot-tool-btn:disabled {
+  opacity: 0.32;
+}
+
+.shot-color-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.shot-color-dot:hover {
+  transform: scale(1.08);
+}
+
+.shot-color-dot.active {
+  border-color: #0a84ff;
+  box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.4);
+}
+
+.shot-size-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.shot-size-btn span {
+  display: block;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.shot-size-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.shot-size-btn.active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.shot-editor-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 25%, rgba(255, 255, 255, 0.06), transparent 65%);
+}
+
+.shot-editor-canvas-wrap {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.shot-editor-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.48);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.shot-editor-canvas.tool-text {
+  cursor: text;
+}
+
+/* Transparent live text input: the actual text is rendered on the canvas in
+   real time; this input only captures keyboard/IME input and shows the caret. */
+.shot-editor-text-input {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px dashed rgba(10, 132, 255, 0.65);
+  border-radius: 4px;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  outline: none;
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-weight: 600;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  letter-spacing: 0;
+  white-space: pre;
+  overflow: hidden;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.shot-editor-loading {
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.shot-editor-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #0a84ff;
+  animation: spin 0.8s linear infinite;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Interactive smart screenshot picker                                 */
+/* ------------------------------------------------------------------ */
+html[data-surface="shot-picker"],
+html[data-surface="shot-picker"] body,
+html[data-surface="shot-picker"] #root {
+  background: transparent !important;
+}
+
+.shot-picker-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  color: #fff;
+}
+
+.shot-picker-root.busy {
+  cursor: progress;
+}
+
+.shot-pick-dim {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+.shot-pick-selection {
+  position: absolute;
+  border: 2px solid #0a84ff;
+  border-radius: 4px;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 26px rgba(10, 132, 255, 0.35);
+}
+
+.shot-pick-selection.fullscreen {
+  border-radius: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.shot-pick-badge {
+  position: absolute;
+  left: -2px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(28, 28, 30, 0.88);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+}
+
+.shot-pick-badge.below {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+.shot-pick-selection.fullscreen .shot-pick-badge {
+  top: 14px;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.shot-pick-app-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
+.shot-pick-badge-size {
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-pick-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #0a84ff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+}
+
+.shot-pick-handle.nw {
+  left: -6px;
+  top: -6px;
+  cursor: nwse-resize;
+}
+.shot-pick-handle.n {
+  left: 50%;
+  top: -6px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+.shot-pick-handle.ne {
+  right: -6px;
+  top: -6px;
+  cursor: nesw-resize;
+}
+.shot-pick-handle.e {
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+.shot-pick-handle.se {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+}
+.shot-pick-handle.s {
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+.shot-pick-handle.sw {
+  left: -6px;
+  bottom: -6px;
+  cursor: nesw-resize;
+}
+.shot-pick-handle.w {
+  left: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.shot-pick-actions {
+  position: absolute;
+  left: 50%;
+  top: -46px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(28, 28, 30, 0.9);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.shot-pick-actions.below {
+  top: auto;
+  bottom: -46px;
+}
+
+.shot-pick-action {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background 0.15s ease;
+}
+
+.shot-pick-action:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.shot-pick-action.primary {
+  background: #0a84ff;
+}
+
+.shot-pick-action.primary:hover {
+  background: #2a93ff;
+}
+
+.shot-pick-hint {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.84);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+
+.shot-pick-hint kbd {
+  font-family: inherit;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.shot-pick-hint-dot {
+  opacity: 0.45;
+}
+
+.shot-pick-hint.window-title {
+  top: auto;
+  bottom: 22px;
+  display: block;
+  max-width: 70vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.shot-pick-error {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(255, 69, 58, 0.92);
+  color: #fff;
+  font-size: 12px;
+  z-index: 5;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Long screenshot region mask (click-through)                         */
+/* ------------------------------------------------------------------ */
+html[data-surface="long-mask"],
+html[data-surface="long-mask"] body,
+html[data-surface="long-mask"] #root {
+  background: transparent !important;
+}
+
+.long-mask-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+.long-mask-dim {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.36);
+  pointer-events: none;
+}
+
+.long-mask-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #0a84ff;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 22px rgba(10, 132, 255, 0.28);
+  pointer-events: none;
+}
+
+.long-mask-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(28, 28, 30, 0.72);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Long screenshot live preview panel (right side)                     */
+/* ------------------------------------------------------------------ */
+html[data-surface="long-preview"],
+html[data-surface="long-preview"] body,
+html[data-surface="long-preview"] #root {
+  background: transparent !important;
+}
+
+.long-preview-root {
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  padding: 4px;
+  background: transparent;
+  font-family: var(--font-sans);
+  pointer-events: none;
+}
+
+.long-preview-panel {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  background: rgba(22, 22, 25, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #fff;
+}
+
+.long-preview-panel.empty {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.long-preview-header {
+  flex-shrink: 0;
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.long-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.long-preview-title::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff453a;
+  box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.18);
+}
+
+.long-preview-meta {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.long-preview-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  scrollbar-width: none;
+}
+
+.long-preview-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.long-preview-image {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.long-preview-footer {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.long-preview-empty-text {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Screenshot editor zoom layout & window controls (overrides)         */
+/* ------------------------------------------------------------------ */
+.shot-editor-stage {
+  display: block;
+  padding: 0;
+}
+
+.shot-editor-stage-inner {
+  box-sizing: border-box;
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  height: max-content;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shot-editor-canvas-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  max-width: none;
+  max-height: none;
+}
+
+.shot-editor-canvas {
+  display: block;
+  flex-shrink: 0;
+  max-width: none;
+  max-height: none;
+}
+
+.shot-editor-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.shot-editor-zoom-value {
+  min-width: 48px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shot-editor-zoom-value:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.shot-editor-win-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 3px;
+  padding-left: 7px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.shot-editor-win-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.shot-editor-win-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Immersive screenshot editor (fullscreen in-place overlay)           */
+/* ------------------------------------------------------------------ */
+html[data-surface="shot-immersive"],
+html[data-surface="shot-immersive"] body,
+html[data-surface="shot-immersive"] #root {
+  background: transparent !important;
+}
+
+.immersive-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+  color: #1c1c1e;
+}
+
+.immersive-loading-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.immersive-dim {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+.immersive-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #0a84ff;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 10px 34px rgba(0, 0, 0, 0.28);
+}
+
+.immersive-selection.loading {
+  background: transparent;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 0 26px rgba(10, 132, 255, 0.35);
+}
+
+.immersive-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(18, 18, 20, 0.86);
+}
+
+.immersive-canvas {
+  position: absolute;
+  display: block;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.immersive-canvas.tool-text {
+  cursor: text;
+}
+
+.immersive-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  background: #fff;
+  border: 2px solid #0a84ff;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.immersive-handle.nw {
+  left: -6px;
+  top: -6px;
+}
+.immersive-handle.n {
+  left: 50%;
+  top: -6px;
+  transform: translateX(-50%);
+}
+.immersive-handle.ne {
+  right: -6px;
+  top: -6px;
+}
+.immersive-handle.e {
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.immersive-handle.se {
+  right: -6px;
+  bottom: -6px;
+}
+.immersive-handle.s {
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+}
+.immersive-handle.sw {
+  left: -6px;
+  bottom: -6px;
+}
+.immersive-handle.w {
+  left: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.immersive-badge {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(30, 30, 32, 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.immersive-badge.inside {
+  bottom: auto;
+  top: 8px;
+  left: 8px;
+}
+
+.immersive-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  background: #ffffff;
+  color: #1c1c1e;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+}
+
+.immersive-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.immersive-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.immersive-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 5px;
+  background: #e5e5ea;
+  flex-shrink: 0;
+}
+
+.immersive-tool {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #2c2c2e;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.immersive-tool:hover:not(:disabled) {
+  background: #f2f2f7;
+}
+
+.immersive-tool.active {
+  background: #e8f2ff;
+  color: #0a84ff;
+}
+
+.immersive-tool:disabled {
+  opacity: 0.32;
+}
+
+.immersive-tool.confirm {
+  color: #0a84ff;
+}
+
+.immersive-tool.confirm:hover:not(:disabled) {
+  background: #e8f2ff;
+}
+
+.immersive-color {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+  margin: 0 1px;
+}
+
+.immersive-color.active {
+  box-shadow: 0 0 0 2px #0a84ff;
+}
+
+.immersive-size-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.immersive-size-btn:hover {
+  background: #f2f2f7;
+}
+
+.immersive-size-btn span {
+  display: block;
+  border-radius: 50%;
+  background: #3a3a3c;
+}
+
+.immersive-size-btn.active {
+  background: #f2f2f7;
+}
+
+.immersive-text-options {
+  gap: 5px;
+}
+
+.immersive-font-picker {
+  position: relative;
+}
+
+.immersive-font-trigger {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f2f2f7;
+  color: #1c1c1e;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.immersive-font-trigger:hover {
+  background: #e5e5ea;
+}
+
+.immersive-font-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 80;
+  min-width: 148px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1c1c1e;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.immersive-font-option {
+  display: block;
+  width: 100%;
+  padding: 5px 9px;
+  border-radius: 6px;
+  text-align: left;
+  color: #1c1c1e;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.immersive-font-option:hover {
+  background: #f2f2f7;
+}
+
+.immersive-font-option.active {
+  background: #0a84ff;
+  color: #fff;
+}
+
+.immersive-font-size {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 8px;
+  background: #f2f2f7;
+  flex-shrink: 0;
+}
+
+.immersive-font-size button {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: #1c1c1e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.immersive-font-size button:hover {
+  background: #e5e5ea;
+}
+
+.immersive-font-size-value {
+  min-width: 38px;
+  text-align: center;
+  font-size: 11px;
+  color: #3a3a3c;
+  font-variant-numeric: tabular-nums;
+}
+
+.immersive-notice {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.86);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+
+/* Picker loading backdrop (prevents bright flash before context loads) */
+.shot-picker-root.loading {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+/* Immersive toolbar is positioned dynamically next to the image edge */
+.immersive-toolbar {
+  bottom: auto;
+  left: auto;
+  transform: none;
+}
+
+
+/* Immersive editor pan cursors */
+.immersive-root.pan-ready .immersive-canvas {
+  cursor: grab;
+}
+
+.immersive-root.panning,
+.immersive-root.panning .immersive-canvas {
+  cursor: grabbing !important;
+}

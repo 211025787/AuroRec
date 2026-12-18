@@ -29,3 +29,20 @@ pub struct RecordingRecord {
     /// ISO-8601 local timestamp.
     pub created_at: String,
 }
+
+/// Metadata row of a saved screenshot. Mirrors the `screenshots` table.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotRecord {
+    pub id: String,
+    pub filename: String,
+    pub file_path: String,
+    pub thumbnail_path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub file_size: u64,
+    /// `screenshot` for normal captures, `long` for scrolling screenshots.
+    pub kind: String,
+    /// ISO-8601 local timestamp.
+    pub created_at: String,
+}

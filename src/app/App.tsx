@@ -10,6 +10,7 @@ import { Modal } from "../components/Modal/Modal";
 import { Button } from "../components/Button/Button";
 import { RecorderPage } from "../pages/Recorder/RecorderPage";
 import { RecordingsPage } from "../pages/Recordings/RecordingsPage";
+import { ScreenshotPage } from "../pages/Screenshot/ScreenshotPage";
 import { SettingsPage } from "../pages/Settings/SettingsPage";
 
 export default function App() {
@@ -20,15 +21,25 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-shell">
-      <Sidebar />
-      <TitleBar />
-      <main className="content" key={page}>
-        {page === "recorder" ? <RecorderPage /> : page === "recordings" ? <RecordingsPage /> : <SettingsPage />}
-      </main>
-      <ToastHost />
-      <ExitConfirmModal />
-    </div>
+    <>
+      <div className="app-shell">
+        <Sidebar />
+        <TitleBar />
+        <main className="content" key={page}>
+          {page === "recorder" ? (
+            <RecorderPage />
+          ) : page === "screenshot" ? (
+            <ScreenshotPage />
+          ) : page === "recordings" ? (
+            <RecordingsPage />
+          ) : (
+            <SettingsPage />
+          )}
+        </main>
+        <ToastHost />
+        <ExitConfirmModal />
+      </div>
+    </>
   );
 }
 

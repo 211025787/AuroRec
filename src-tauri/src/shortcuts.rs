@@ -12,6 +12,9 @@ use crate::state::AppState;
 pub const ACTION_TOGGLE_RECORDING: &str = "toggleRecording";
 pub const ACTION_TOGGLE_PAUSE: &str = "togglePause";
 pub const ACTION_SHOW_WINDOW: &str = "showWindow";
+pub const ACTION_SCREENSHOT_REGION: &str = "screenshotRegion";
+pub const ACTION_SCREENSHOT_FULL: &str = "screenshotFullscreen";
+pub const ACTION_SCREENSHOT_LONG: &str = "screenshotLong";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +114,9 @@ pub fn apply_shortcuts(app: &AppHandle, shortcuts: &ShortcutSettings) -> Vec<Sho
         (ACTION_TOGGLE_RECORDING, "开始 / 停止录制", shortcuts.toggle_recording.as_str()),
         (ACTION_TOGGLE_PAUSE, "暂停 / 恢复录制", shortcuts.toggle_pause.as_str()),
         (ACTION_SHOW_WINDOW, "显示主窗口", shortcuts.show_window.as_str()),
+        (ACTION_SCREENSHOT_REGION, "区域截图", shortcuts.screenshot_region.as_str()),
+        (ACTION_SCREENSHOT_FULL, "全屏截图", shortcuts.screenshot_fullscreen.as_str()),
+        (ACTION_SCREENSHOT_LONG, "滚动长截图", shortcuts.screenshot_long.as_str()),
     ];
 
     let mut statuses: Vec<ShortcutStatus> = Vec::new();
@@ -151,6 +157,9 @@ pub fn apply_shortcuts(app: &AppHandle, shortcuts: &ShortcutSettings) -> Vec<Sho
                 ACTION_TOGGLE_RECORDING => crate::actions::toggle_recording(&app),
                 ACTION_TOGGLE_PAUSE => crate::actions::toggle_pause(&app),
                 ACTION_SHOW_WINDOW => crate::core::windowing::show_main_window(&app),
+                ACTION_SCREENSHOT_REGION => crate::screenshot::trigger_smart_screenshot(&app),
+                ACTION_SCREENSHOT_FULL => crate::screenshot::trigger_smart_screenshot(&app),
+                ACTION_SCREENSHOT_LONG => crate::screenshot::trigger_long_screenshot(&app),
                 _ => {}
             });
         });

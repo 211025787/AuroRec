@@ -33,6 +33,24 @@ pub fn window_is_maximized(app: AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+#[tauri::command]
+pub fn window_set_fullscreen(app: AppHandle, fullscreen: bool) -> AppResult<()> {
+    if let Some(window) = app.get_webview_window(crate::core::windowing::MAIN_LABEL) {
+        if fullscreen && window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
+        }
+        let _ = window.set_fullscreen(fullscreen);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn window_is_fullscreen(app: AppHandle) -> bool {
+    app.get_webview_window(crate::core::windowing::MAIN_LABEL)
+        .and_then(|window| window.is_fullscreen().ok())
+        .unwrap_or(false)
+}
+
 /// Custom title-bar close button: hides to tray (or quits when tray behavior
 /// is disabled and no recording is active).
 #[tauri::command]
