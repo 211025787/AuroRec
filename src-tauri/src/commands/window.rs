@@ -59,9 +59,7 @@ pub async fn window_close(app: AppHandle) -> AppResult<()> {
     let close_to_tray = state.settings.read().close_to_tray;
     let busy = state.manager.is_busy();
     if close_to_tray || busy {
-        if let Some(window) = app.get_webview_window(crate::core::windowing::MAIN_LABEL) {
-            let _ = window.hide();
-        }
+        crate::core::windowing::close_main_to_tray(&app);
     } else {
         state.allow_exit.store(true, Ordering::SeqCst);
         app.exit(0);

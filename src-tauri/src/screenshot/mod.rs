@@ -406,6 +406,9 @@ pub fn save_raw_image(app: &AppHandle, raw: &RawImage, kind: &str) -> AppResult<
 }
 
 fn emit_overlay(app: &AppHandle, event: OverlayEvent) {
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.overlay_state.lock() = Some(event.clone());
+    }
     emit(app, EVENT_SCREENSHOT_OVERLAY, event);
 }
 
@@ -574,6 +577,7 @@ pub fn open_immersive_editor(
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(1800));
         windowing::dismiss_capture_selectors(&fallback);
+        windowing::cleanup_long_capture_windows(&fallback);
     });
     Ok(())
 }
@@ -770,18 +774,19 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
             if let Some(state) = app_clone.try_state::<AppState>() {
                 *state.long_shot.lock() = None;
             }
-            windowing::close_long_mask(&app_clone);
-            windowing::close_long_preview(&app_clone);
-            windowing::hide_shot_overlay(&app_clone);
-            windowing::dismiss_region_selector(&app_clone);
             match result {
                 Ok(Some(view)) => {
+                    // Keep the mask/preview/selector visible until the editor
+                    // confirms its image is painted (cleanup happens there),
+                    // so lazily creating the editor window never flashes.
                     emit(&app_clone, EVENT_SCREENSHOT_CAPTURED, view);
                 }
                 Ok(None) => {
+                    windowing::cleanup_long_capture_windows(&app_clone);
                     windowing::restore_main_after_screenshot(&app_clone);
                 }
                 Err(error) => {
+                    windowing::cleanup_long_capture_windows(&app_clone);
                     windowing::restore_main_after_screenshot(&app_clone);
                     emit(
                         &app_clone,

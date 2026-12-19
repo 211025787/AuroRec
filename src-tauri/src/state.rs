@@ -148,4 +148,5 @@ pub struct AppState {
     pub long_mask_ready: AtomicBool,
     /// Whether the main window was visible before the current screenshot session.
     pub restore_main_after_screenshot: AtomicBool,
+    pub overlay_state: Mutex<Option<crate::screenshot::OverlayEvent>>,
 }

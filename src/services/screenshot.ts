@@ -89,3 +89,5 @@ export const openScreenshotImmersive = (id: string) => invoke<void>("open_screen
 export const markImmersiveReady = () => invoke<void>("mark_immersive_ready");
 
 export const markLongMaskReady = () => invoke<void>("mark_long_mask_ready");
+
+export const getOverlayState = () => invoke<import("../types").ScreenshotOverlayEvent | null>("get_overlay_state");

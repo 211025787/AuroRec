@@ -91,10 +91,58 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> AppResult<()> {
 }
 
 pub fn show_main_window(app: &AppHandle) {
+    if app.get_webview_window(MAIN_LABEL).is_none() {
+        let _ = create_main_window(app, true);
+    }
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+/// Destroy the main window and all idle auxiliary WebView windows when the app
+/// is sent to the system tray, releasing WebView2 memory while running in the
+/// background. The main window is recreated lazily when shown again.
+pub fn close_main_to_tray(app: &AppHandle) {
+    let busy = app
+        .try_state::<AppState>()
+        .map(|state| state.manager.is_busy())
+        .unwrap_or(false);
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        let _ = window.destroy();
+    }
+    destroy_auxiliary_windows(app, busy);
+}
+
+/// Destroy auxiliary WebView windows to free memory. While recording, the
+/// floating toolbar window is kept alive.
+pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
+    let labels: &[&str] = &[
+        SHOT_OVERLAY_LABEL,
+        LONG_PREVIEW_LABEL,
+        LONG_MASK_LABEL,
+        IMMERSIVE_LABEL,
+        SCREENSHOT_PICKER_LABEL,
+        REGION_SELECTOR_LABEL,
+    ];
+    if !keep_toolbar {
+        if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
+            let _ = toolbar.destroy();
+        }
+    }
+    for label in labels {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.region_selector.lock() = None;
+        *state.screenshot_picker.lock() = None;
+        *state.long_mask.lock() = None;
+        *state.long_preview.lock() = None;
+        *state.immersive.lock() = None;
+        *state.overlay_state.lock() = None;
     }
 }
 
@@ -201,6 +249,12 @@ pub fn setup_shot_overlay(app: &AppHandle) -> AppResult<()> {
 }
 
 pub fn show_shot_overlay(app: &AppHandle) {
+    if app.get_webview_window(SHOT_OVERLAY_LABEL).is_none() {
+        if let Err(error) = setup_shot_overlay(app) {
+            tracing::warn!("failed to create shot overlay window: {error}");
+            return;
+        }
+    }
     if let Some(window) = app.get_webview_window(SHOT_OVERLAY_LABEL) {
         let _ = window.show();
     }
@@ -208,7 +262,10 @@ pub fn show_shot_overlay(app: &AppHandle) {
 
 pub fn hide_shot_overlay(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SHOT_OVERLAY_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.overlay_state.lock() = None;
     }
     crate::core::event_manager::emit(app, "screenshot://overlay-reset", ());
 }
@@ -320,14 +377,14 @@ pub fn focus_screenshot_picker_window(app: &AppHandle) {
 /// Hide the smart picker window without emitting reset events or clearing state.
 pub fn hide_screenshot_picker_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SCREENSHOT_PICKER_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
 }
 
 /// Close the smart screenshot picker overlay without changing main visibility.
 pub fn close_screenshot_picker(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SCREENSHOT_PICKER_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
     crate::core::event_manager::emit(app, "screenshot://picker-reset", ());
     if let Some(state) = app.try_state::<AppState>() {
@@ -525,6 +582,12 @@ pub fn setup_long_preview(app: &AppHandle) -> AppResult<()> {
 }
 
 pub fn open_long_preview(app: &AppHandle, monitor_id: Option<&str>, region: Option<RegionRect>) {
+    if app.get_webview_window(LONG_PREVIEW_LABEL).is_none() {
+        if let Err(error) = setup_long_preview(app) {
+            tracing::warn!("failed to create long preview window: {error}");
+            return;
+        }
+    }
     if let Some(window) = app.get_webview_window(LONG_PREVIEW_LABEL) {
         if let Some(monitor) = platform::find_monitor(monitor_id) {
             position_long_preview(&window, &monitor, region);
@@ -536,7 +599,10 @@ pub fn open_long_preview(app: &AppHandle, monitor_id: Option<&str>, region: Opti
 
 pub fn close_long_preview(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LONG_PREVIEW_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.long_preview.lock() = None;
     }
     crate::core::event_manager::emit(app, "screenshot://long-preview-reset", ());
 }
@@ -657,6 +723,10 @@ pub fn restore_main_window_layout(app: &AppHandle) {
 
 /// Reveal the main window only if it is still hidden (fallback / editor ready).
 pub fn show_main_window_if_hidden(app: &AppHandle) {
+    if app.get_webview_window(MAIN_LABEL).is_none() {
+        show_main_window(app);
+        return;
+    }
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         if !window.is_visible().unwrap_or(false) {
             let _ = window.show();
@@ -714,7 +784,7 @@ pub fn show_immersive_window(app: &AppHandle, monitor: &platform::MonitorInfo) -
 
 pub fn hide_immersive_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(IMMERSIVE_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
 }
 
@@ -728,6 +798,12 @@ pub fn minimize_main_window(app: &AppHandle) {
 /// Called once the pipeline is recording: reveal the floating toolbar.
 /// The main window is minimized earlier, before capture starts.
 pub fn on_recording_started(app: &AppHandle) {
+    if app.get_webview_window(TOOLBAR_LABEL).is_none() {
+        if let Err(error) = setup_toolbar(app) {
+            tracing::warn!("failed to create toolbar window: {error}");
+            return;
+        }
+    }
     if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
         let _ = toolbar.show();
     }
@@ -737,7 +813,7 @@ pub fn on_recording_started(app: &AppHandle) {
 /// bring the main window back so the completion page can be shown.
 pub fn on_recording_ended(app: &AppHandle) {
     if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
-        let _ = toolbar.hide();
+        let _ = toolbar.destroy();
     }
     show_main_window(app);
 }
@@ -820,6 +896,16 @@ fn open_region_selector_ex(
     window.show()?;
     let _ = window.set_focus();
     Ok(context)
+}
+
+
+/// Tear down any lingering long-screenshot overlay/mask/preview/selector
+/// windows after the editor has painted (frees WebView2 memory).
+pub fn cleanup_long_capture_windows(app: &AppHandle) {
+    close_long_mask(app);
+    close_long_preview(app);
+    hide_shot_overlay(app);
+    dismiss_region_selector(app);
 }
 
 /// Destroy the selection overlay without touching main-window visibility.

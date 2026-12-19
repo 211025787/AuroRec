@@ -250,6 +250,7 @@ pub fn mark_immersive_ready(app: AppHandle) -> AppResult<()> {
     }
     std::thread::sleep(std::time::Duration::from_millis(60));
     windowing::dismiss_capture_selectors(&app);
+    windowing::cleanup_long_capture_windows(&app);
     Ok(())
 }
 
@@ -420,6 +421,11 @@ pub fn get_long_mask_context(app: AppHandle) -> AppResult<LongMaskDto> {
 #[tauri::command]
 pub fn get_long_preview_state(app: AppHandle) -> Option<LongPreviewEvent> {
     app.state::<AppState>().long_preview.lock().clone()
+}
+
+#[tauri::command]
+pub fn get_overlay_state(app: AppHandle) -> Option<screenshot::OverlayEvent> {
+    app.state::<AppState>().overlay_state.lock().clone()
 }
 
 #[tauri::command]

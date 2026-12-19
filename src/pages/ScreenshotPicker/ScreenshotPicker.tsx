@@ -225,6 +225,7 @@ export function ScreenshotPicker() {
   }, [clearRaiseTimer]);
 
   useEffect(() => {
+    void loadPickerContext();
     const openPending = listen(EVENTS.screenshotPickerOpen, () => {
       void loadPickerContext();
     });

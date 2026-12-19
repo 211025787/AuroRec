@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Check, X, ChevronDown } from "lucide-react";
 import type { ScreenshotOverlayEvent } from "../../types";
 import { EVENTS } from "../../services/events";
+import { getOverlayState } from "../../services/screenshot";
 import { longScreenshotAction } from "../../services/screenshot";
 
 /** Floating status pill for delay countdowns and scrolling long-screenshot progress. */
@@ -11,6 +12,12 @@ export function ShotOverlay() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    getOverlayState()
+      .then((value) => {
+        if (active && value) setState(value);
+      })
+      .catch(() => {});
     const pending = listen<ScreenshotOverlayEvent>(EVENTS.screenshotOverlay, (event) => {
       setBusy(false);
       setState(event.payload);
@@ -20,6 +27,7 @@ export function ShotOverlay() {
       setState(null);
     });
     return () => {
+      active = false;
       void pending.then((unlisten) => unlisten());
       void resetPending.then((unlisten) => unlisten());
     };

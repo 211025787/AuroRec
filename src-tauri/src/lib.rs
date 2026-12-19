@@ -82,6 +82,7 @@ pub fn run() {
             commands::screenshot::cancel_screenshot_picker,
             commands::screenshot::get_long_mask_context,
             commands::screenshot::get_long_preview_state,
+            commands::screenshot::get_overlay_state,
             commands::screenshot::reveal_editor_window,
             commands::screenshot::close_editor_window_layout,
             commands::screenshot::get_immersive_state,
@@ -114,7 +115,7 @@ pub fn run() {
                     let busy = state.manager.is_busy();
                     if close_to_tray || busy {
                         api.prevent_close();
-                        let _ = window.hide();
+                        crate::core::windowing::close_main_to_tray(&app);
                     } else {
                         state.allow_exit.store(true, std::sync::atomic::Ordering::SeqCst);
                         app.exit(0);
@@ -203,6 +204,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         immersive: Mutex::new(None),
         long_mask_ready: AtomicBool::new(false),
         restore_main_after_screenshot: AtomicBool::new(false),
+        overlay_state: Mutex::new(None),
     });
 
     if !loaded {
@@ -218,7 +220,9 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Create the main window ourselves so `--autostart` launches stay hidden
     // in the tray without ever flashing a window; normal launches show it.
     let launched_autostart = std::env::args().any(|arg| arg == "--autostart");
-    crate::core::windowing::create_main_window(app, !launched_autostart)?;
+    if !launched_autostart {
+        crate::core::windowing::create_main_window(app, true)?;
+    }
 
     // Prepare auxiliary windows, tray and global shortcuts.
     startup_auxiliary(app, &settings);
@@ -227,24 +231,9 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Non-critical startup steps: failures are logged instead of aborting launch.
 fn startup_auxiliary(app: &AppHandle, settings: &Settings) {
-    if let Err(error) = crate::core::windowing::setup_toolbar(app) {
-        tracing::error!("failed to create toolbar window: {error}");
-    }
-    if let Err(error) = crate::core::windowing::setup_shot_overlay(app) {
-        tracing::error!("failed to create screenshot overlay window: {error}");
-    }
-    if let Err(error) = crate::core::windowing::setup_long_preview(app) {
-        tracing::error!("failed to create long screenshot preview window: {error}");
-    }
-    if let Err(error) = crate::core::windowing::setup_long_mask(app) {
-        tracing::error!("failed to create long screenshot mask window: {error}");
-    }
-    if let Err(error) = crate::core::windowing::setup_immersive_window(app) {
-        tracing::error!("failed to create immersive editor window: {error}");
-    }
-    if let Err(error) = crate::core::windowing::setup_screenshot_picker(app) {
-        tracing::error!("failed to create screenshot picker window: {error}");
-    }
+    // Auxiliary WebView windows (toolbar, pickers, overlays, editor) are
+    // created lazily on demand and destroyed after use so background idle
+    // memory stays low.
     if let Err(error) = crate::tray::setup_tray(app) {
         tracing::error!("failed to setup system tray: {error}");
     }
