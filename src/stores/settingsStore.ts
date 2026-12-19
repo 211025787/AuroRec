@@ -11,7 +11,7 @@ interface SettingsStoreState {
   load: () => Promise<void>;
   updateRecording: (patch: Partial<RecordingPrefs>, opts?: { flush?: boolean }) => void;
   updateGeneral: (
-    patch: Partial<Pick<Settings, "outputDir" | "theme" | "minimizeOnRecord" | "closeToTray">>,
+    patch: Partial<Pick<Settings, "outputDir" | "theme" | "minimizeOnRecord" | "closeToTray" | "autoStart">>,
     opts?: { flush?: boolean },
   ) => void;
   updateShortcut: (action: keyof ShortcutSettings, accelerator: string) => Promise<ShortcutStatus | undefined>;

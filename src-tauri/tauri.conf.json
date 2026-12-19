@@ -8,20 +8,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "label": "main",
-        "title": "AuroRec",
-        "width": 960,
-        "height": 680,
-        "minWidth": 760,
-        "minHeight": 560,
-        "center": true,
-        "resizable": true,
-        "decorations": false,
-        "visible": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

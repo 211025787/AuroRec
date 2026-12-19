@@ -580,6 +580,7 @@ pub fn open_immersive_editor(
 
 /// Open the immersive editor for an existing screenshot record (records page).
 pub fn open_immersive_for_record(app: &AppHandle, id: &str) -> AppResult<()> {
+    windowing::capture_main_visibility(app);
     let record = get_record(app, id)?;
     let bytes = std::fs::read(&record.file_path)
         .map_err(|error| AppError::msg(format!("读取截图文件失败：{error}")))?;
@@ -612,6 +613,15 @@ pub fn take_screenshot_blocking(app: &AppHandle, req: &TakeScreenshotRequest) ->
             .get_webview_window(windowing::MAIN_LABEL)
             .and_then(|window| window.is_visible().ok())
             .unwrap_or(false);
+        let overlays_active = {
+            let state = app.state::<AppState>();
+            let picker = state.screenshot_picker.lock().is_some();
+            let selector = state.region_selector.lock().is_some();
+            picker || selector
+        };
+        if !overlays_active {
+            windowing::capture_main_visibility(app);
+        }
         windowing::hide_main_window(app);
         if main_visible {
             thread::sleep(Duration::from_millis(50));
@@ -661,7 +671,7 @@ pub fn take_screenshot_blocking(app: &AppHandle, req: &TakeScreenshotRequest) ->
     })();
     windowing::hide_shot_overlay(app);
     if result.is_err() {
-        windowing::show_main_window(app);
+        windowing::restore_main_after_screenshot(app);
     }
     if let Ok(view) = &result {
         emit(app, EVENT_SCREENSHOT_CAPTURED, view.clone());
@@ -744,6 +754,13 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
         action_tx: Mutex::new(if manual { Some(tx) } else { None }),
     };
     *state.long_shot.lock() = Some(control);
+    {
+        let picker = state.screenshot_picker.lock().is_some();
+        let selector = state.region_selector.lock().is_some();
+        if !picker && !selector {
+            windowing::capture_main_visibility(app);
+        }
+    }
 
     let app_clone = app.clone();
     thread::Builder::new()
@@ -762,10 +779,10 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
                     emit(&app_clone, EVENT_SCREENSHOT_CAPTURED, view);
                 }
                 Ok(None) => {
-                    windowing::show_main_window(&app_clone);
+                    windowing::restore_main_after_screenshot(&app_clone);
                 }
                 Err(error) => {
-                    windowing::show_main_window(&app_clone);
+                    windowing::restore_main_after_screenshot(&app_clone);
                     emit(
                         &app_clone,
                         EVENT_ERROR,
@@ -1330,7 +1347,7 @@ pub fn trigger_fullscreen_screenshot(app: &AppHandle) {
         let req = TakeScreenshotRequest { include_cursor: true, ..Default::default() };
         if let Err(error) = take_screenshot_blocking(&app, &req) {
             tracing::warn!("shortcut fullscreen screenshot failed: {error}");
-            let _ = windowing::show_main_window(&app);
+            windowing::restore_main_after_screenshot(&app);
             emit(
                 &app,
                 EVENT_ERROR,
@@ -1347,7 +1364,7 @@ pub fn trigger_long_screenshot(app: &AppHandle) {
     thread::spawn(move || {
         if let Err(error) = windowing::open_long_region_selector(&app, None) {
             tracing::warn!("shortcut long screenshot failed: {error}");
-            windowing::show_main_window(&app);
+            windowing::restore_main_after_screenshot(&app);
             emit(
                 &app,
                 EVENT_ERROR,
@@ -1365,7 +1382,7 @@ pub fn trigger_smart_screenshot(app: &AppHandle) {
     thread::spawn(move || {
         if let Err(error) = windowing::open_screenshot_picker(&app, None, 0, true) {
             tracing::warn!("shortcut smart screenshot failed: {error}");
-            windowing::show_main_window(&app);
+            windowing::restore_main_after_screenshot(&app);
             emit(
                 &app,
                 EVENT_ERROR,

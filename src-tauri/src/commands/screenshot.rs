@@ -98,7 +98,7 @@ pub async fn confirm_screenshot_region(
     .map_err(|error| AppError::msg(format!("截图任务失败：{error}")))?;
     if result.is_err() {
         windowing::dismiss_region_selector(&app_for_cleanup);
-        windowing::show_main_window(&app_for_cleanup);
+        windowing::restore_main_after_screenshot(&app_for_cleanup);
     }
     result
 }
@@ -200,7 +200,7 @@ pub async fn pick_screenshot(app: AppHandle, req: PickScreenshotRequest) -> AppR
         .map_err(|error| AppError::msg(format!("截图任务失败：{error}")))?;
     if let Err(error) = &result {
         windowing::close_screenshot_picker(&app_for_emit);
-        windowing::show_main_window(&app_for_emit);
+        windowing::restore_main_after_screenshot(&app_for_emit);
         emit(
             &app_for_emit,
             crate::core::event_manager::EVENT_ERROR,
@@ -270,7 +270,7 @@ pub fn close_immersive_editor(app: AppHandle) -> AppResult<()> {
             *state.immersive.lock() = None;
         }
     }
-    windowing::show_main_window(&app);
+    windowing::restore_main_after_screenshot(&app);
     Ok(())
 }
 
@@ -294,7 +294,7 @@ pub fn close_editor_window_layout(app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub fn cancel_screenshot_picker(app: AppHandle) -> AppResult<()> {
     windowing::close_screenshot_picker(&app);
-    windowing::show_main_window(&app);
+    windowing::restore_main_after_screenshot(&app);
     Ok(())
 }
 
@@ -349,7 +349,7 @@ pub fn confirm_long_region(
     };
     if let Err(error) = screenshot::start_long_shot(&app, req) {
         windowing::dismiss_region_selector(&app);
-        windowing::show_main_window(&app);
+        windowing::restore_main_after_screenshot(&app);
         return Err(error);
     }
     Ok(())

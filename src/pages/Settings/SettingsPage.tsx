@@ -9,6 +9,7 @@ import {
   Monitor,
   Moon,
   Pencil,
+  Power,
   Sun,
 } from "lucide-react";
 import type { ShortcutSettings, ShortcutStatus, ThemeSetting } from "../../types";
@@ -180,6 +181,22 @@ export function SettingsPage() {
                     checked={settings.closeToTray}
                     onChange={(checked) => updateGeneral({ closeToTray: checked })}
                     ariaLabel="关闭主窗口时保留在系统托盘"
+                  />
+                </div>
+              </div>
+              <div className="setting-row">
+                <div className="row-icon">
+                  <Power size={17} strokeWidth={1.8} />
+                </div>
+                <div className="row-main">
+                  <span className="row-title">开机自动启动</span>
+                  <span className="row-desc">登录 Windows 后自动在后台启动并驻留系统托盘，不弹出主窗口</span>
+                </div>
+                <div className="row-control">
+                  <Toggle
+                    checked={settings.autoStart}
+                    onChange={(checked) => updateGeneral({ autoStart: checked }, { flush: true })}
+                    ariaLabel="开机自动启动"
                   />
                 </div>
               </div>

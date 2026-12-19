@@ -1,6 +1,8 @@
 //! Window lifecycle helpers: main window, floating recording toolbar and the
 //! region selection overlay.
 
+use std::sync::atomic::Ordering;
+
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::error::{AppError, AppResult};
@@ -33,6 +35,60 @@ const TOOLBAR_HEIGHT: f64 = 40.0;
 /// Gap from the primary monitor's right edge and bottom edge (above taskbar).
 const TOOLBAR_RIGHT_MARGIN: f64 = 16.0;
 const TOOLBAR_BOTTOM_MARGIN: f64 = 64.0;
+
+
+/// Remember whether the main window was open before a screenshot session, so
+/// finishing/cancelling the screenshot only returns to it when it was already open.
+pub fn capture_main_visibility(app: &AppHandle) {
+    let visible = app
+        .get_webview_window(MAIN_LABEL)
+        .map(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if let Some(state) = app.try_state::<AppState>() {
+        state.restore_main_after_screenshot.store(visible, Ordering::Relaxed);
+    }
+}
+
+pub fn set_restore_main_after_screenshot(app: &AppHandle, restore: bool) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.restore_main_after_screenshot.store(restore, Ordering::Relaxed);
+    }
+}
+
+/// Show the main window only if it was already open before the screenshot.
+pub fn restore_main_after_screenshot(app: &AppHandle) {
+    let restore = app
+        .try_state::<AppState>()
+        .map(|state| state.restore_main_after_screenshot.load(Ordering::Relaxed))
+        .unwrap_or(false);
+    if restore {
+        show_main_window(app);
+    }
+}
+
+
+/// Create the main application window in code so initial visibility can be
+/// controlled (hidden when auto-started by Windows).
+pub fn create_main_window(app: &AppHandle, visible: bool) -> AppResult<()> {
+    if app.get_webview_window(MAIN_LABEL).is_some() {
+        return Ok(());
+    }
+    let window = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec")
+        .inner_size(960.0, 680.0)
+        .min_inner_size(760.0, 560.0)
+        .center()
+        .resizable(true)
+        .decorations(false)
+        .visible(visible)
+        .build()?;
+    if visible {
+        let _ = window.set_focus();
+    }
+    Ok(())
+}
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
@@ -237,6 +293,7 @@ pub fn open_screenshot_picker(
     let window = app
         .get_webview_window(SCREENSHOT_PICKER_LABEL)
         .ok_or_else(|| AppError::msg("无法创建智能截图窗口"))?;
+    capture_main_visibility(app);
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         let _ = main.hide();
     }
@@ -728,6 +785,9 @@ fn open_region_selector_ex(
         screenshot_delay_secs,
         include_cursor,
     };
+    if matches!(purpose, RegionPurpose::Screenshot | RegionPurpose::LongRegion) {
+        set_restore_main_after_screenshot(app, context.main_was_visible);
+    }
     {
         let state = app.state::<AppState>();
         *state.region_selector.lock() = Some(context.clone());
@@ -774,13 +834,19 @@ pub fn dismiss_region_selector(app: &AppHandle) {
 
 /// Destroy the selection overlay and restore the main window.
 pub fn close_region_selector(app: &AppHandle) {
+    let purpose = app
+        .try_state::<AppState>()
+        .and_then(|state| state.region_selector.lock().as_ref().map(|ctx| ctx.purpose));
     if let Some(window) = app.get_webview_window(REGION_SELECTOR_LABEL) {
         let _ = window.destroy();
     }
     if let Some(state) = app.try_state::<AppState>() {
         *state.region_selector.lock() = None;
     }
-    show_main_window(app);
+    match purpose {
+        Some(RegionPurpose::Screenshot) | Some(RegionPurpose::LongRegion) => restore_main_after_screenshot(app),
+        _ => show_main_window(app),
+    }
 }
 
 /// Restore main window after cancel without touching the stored rectangle.

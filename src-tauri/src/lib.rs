@@ -14,7 +14,7 @@ mod storage;
 mod tray;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
@@ -202,12 +202,23 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         editor_window_restore: Mutex::new(None),
         immersive: Mutex::new(None),
         long_mask_ready: AtomicBool::new(false),
+        restore_main_after_screenshot: AtomicBool::new(false),
     });
 
     if !loaded {
         let state = app.state::<AppState>();
         persist_settings(&state, &settings)?;
     }
+
+    // Keep Windows startup registration in sync with the saved setting (also
+    // fixes the path if the app was moved).
+    if let Err(error) = crate::platform::set_auto_start(settings.auto_start) {
+        tracing::warn!("failed to sync auto start setting: {error}");
+    }
+    // Create the main window ourselves so `--autostart` launches stay hidden
+    // in the tray without ever flashing a window; normal launches show it.
+    let launched_autostart = std::env::args().any(|arg| arg == "--autostart");
+    crate::core::windowing::create_main_window(app, !launched_autostart)?;
 
     // Prepare auxiliary windows, tray and global shortcuts.
     startup_auxiliary(app, &settings);

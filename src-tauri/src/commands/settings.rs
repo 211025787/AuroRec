@@ -46,6 +46,10 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> AppResult<Save
     if dir_changed {
         ensure_output_dir(Path::new(&settings.output_dir))?;
     }
+    if previous.auto_start != settings.auto_start {
+        crate::platform::set_auto_start(settings.auto_start)
+            .map_err(|error| AppError::msg(format!("设置开机启动失败：{error}")))?;
+    }
     persist_settings(&state, &settings)?;
     *state.settings.write() = settings.clone();
     emit_settings_changed(&app, &settings);

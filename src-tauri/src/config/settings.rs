@@ -207,6 +207,8 @@ pub struct Settings {
     pub minimize_on_record: bool,
     /// Closing the main window keeps the app in the system tray.
     pub close_to_tray: bool,
+    /// Launch AuroRec silently in background when Windows starts.
+    pub auto_start: bool,
 }
 
 impl Default for Settings {
@@ -218,6 +220,7 @@ impl Default for Settings {
             theme: ThemeSetting::Light,
             minimize_on_record: true,
             close_to_tray: true,
+            auto_start: false,
         }
     }
 }

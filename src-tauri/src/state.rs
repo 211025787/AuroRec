@@ -146,4 +146,6 @@ pub struct AppState {
     pub editor_window_restore: Mutex<Option<EditorWindowRestore>>,
     pub immersive: Mutex<Option<ImmersiveContext>>,
     pub long_mask_ready: AtomicBool,
+    /// Whether the main window was visible before the current screenshot session.
+    pub restore_main_after_screenshot: AtomicBool,
 }

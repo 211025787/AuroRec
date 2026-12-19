@@ -52,6 +52,7 @@ export interface Settings {
   theme: ThemeSetting;
   minimizeOnRecord: boolean;
   closeToTray: boolean;
+  autoStart: boolean;
 }
 
 export interface ShortcutStatus {

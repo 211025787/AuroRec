@@ -1027,6 +1027,48 @@ pub fn raise_window_topmost(hwnd: i64) {
     }
 }
 
+
+/// Register or remove AuroRec in the current user's Windows Run key. The app
+/// is launched with `--autostart` so it starts silently in the tray.
+pub fn set_auto_start(enabled: bool) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ,
+    };
+    const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    let subkey: Vec<u16> = RUN_SUBKEY.encode_utf16().chain(std::iter::once(0)).collect();
+    let value_name: Vec<u16> = "AuroRec".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut hkey = HKEY::default();
+    let open = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), None, KEY_SET_VALUE, &mut hkey) };
+    if open != ERROR_SUCCESS {
+        if enabled {
+            return Err(format!("打开开机启动注册表失败（错误码 {}）", open.0));
+        }
+        return Ok(());
+    }
+    let mut result = Ok(());
+    if enabled {
+        let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        let value = format!("\"{}\" --autostart", exe.display());
+        let data: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 2) };
+        let status = unsafe { RegSetValueExW(hkey, PCWSTR(value_name.as_ptr()), None, REG_SZ, Some(bytes)) };
+        if status != ERROR_SUCCESS {
+            result = Err(format!("写入开机启动项失败（错误码 {}）", status.0));
+        }
+    } else {
+        let status = unsafe { RegDeleteValueW(hkey, PCWSTR(value_name.as_ptr())) };
+        // ERROR_FILE_NOT_FOUND (2) simply means the value is already absent.
+        if status != ERROR_SUCCESS && status.0 != 2 {
+            result = Err(format!("移除开机启动项失败（错误码 {}）", status.0));
+        }
+    }
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    result
+}
 /// Returns `true` when the capture backend is available on this system.
 pub fn capture_supported() -> bool {
     true
