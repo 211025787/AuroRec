@@ -87,9 +87,13 @@ export function ScreenshotPicker() {
   const dragRef = useRef<DragState>(null);
   const lastClientRef = useRef<{ x: number; y: number } | null>(null);
   const raiseTimerRef = useRef<number | null>(null);
+  const pendingRaiseIdRef = useRef<number | null>(null);
   const raisedWindowRef = useRef<number | null>(null);
+  const hoveredRef = useRef<PickableWindow | null>(hovered);
+  const lastMoveAtRef = useRef<number>(performance.now());
   const busyRef = useRef(false);
   busyRef.current = busy;
+  hoveredRef.current = hovered;
 
   useEffect(() => {
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
@@ -148,18 +152,30 @@ export function ScreenshotPicker() {
       window.clearTimeout(raiseTimerRef.current);
       raiseTimerRef.current = null;
     }
+    pendingRaiseIdRef.current = null;
   }, []);
 
   const scheduleRaise = useCallback(
     (win: PickableWindow | null) => {
-      clearRaiseTimer();
       if (!win) {
+        clearRaiseTimer();
+        pendingRaiseIdRef.current = null;
         raisedWindowRef.current = null;
         return;
       }
-      if (busyRef.current || raisedWindowRef.current === win.id) return;
+      if (busyRef.current || raisedWindowRef.current === win.id) {
+        clearRaiseTimer();
+        pendingRaiseIdRef.current = null;
+        return;
+      }
+      // Micro-movements inside the same window shouldn't keep resetting the
+      // 0.5s hover timer.
+      if (pendingRaiseIdRef.current === win.id && raiseTimerRef.current !== null) return;
+      clearRaiseTimer();
+      pendingRaiseIdRef.current = win.id;
       raiseTimerRef.current = window.setTimeout(() => {
         raiseTimerRef.current = null;
+        pendingRaiseIdRef.current = null;
         if (busyRef.current) return;
         raisePickerWindow(win.id)
           .then(() => {
@@ -182,6 +198,7 @@ export function ScreenshotPicker() {
       setRegion(null);
       setDraft(null);
       raisedWindowRef.current = null;
+      lastMoveAtRef.current = performance.now();
       clearRaiseTimer();
       setCtx(value);
       if (value.cursorX != null && value.cursorY != null) {
@@ -255,6 +272,26 @@ export function ScreenshotPicker() {
     scheduleRaise(hovered);
     return () => clearRaiseTimer();
   }, [ctx, hovered, scheduleRaise, clearRaiseTimer]);
+
+  // Reliable hover-raise loop: 0.5s after the pointer stops moving on a
+  // window, raise that window above all other windows.
+  useEffect(() => {
+    if (!ctx) return;
+    const timer = window.setInterval(() => {
+      if (busyRef.current) return;
+      const win = hoveredRef.current;
+      if (!win) {
+        raisedWindowRef.current = null;
+        return;
+      }
+      if (raisedWindowRef.current === win.id) return;
+      if (performance.now() - lastMoveAtRef.current >= 500) {
+        raisedWindowRef.current = win.id;
+        void raisePickerWindow(win.id).catch(() => {});
+      }
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, [ctx]);
 
   const captureHover = useCallback(
     async (win: PickableWindow | null) => {
@@ -360,6 +397,7 @@ export function ScreenshotPicker() {
     const px = event.clientX;
     const py = event.clientY;
     lastClientRef.current = { x: px, y: py };
+    lastMoveAtRef.current = performance.now();
     if (!drag) {
       if (!region) {
         const win = updateHover(px, py);

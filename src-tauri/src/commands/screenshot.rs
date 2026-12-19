@@ -212,8 +212,15 @@ pub async fn pick_screenshot(app: AppHandle, req: PickScreenshotRequest) -> AppR
 
 #[tauri::command]
 pub fn raise_picker_window(app: AppHandle, window_id: i64) -> AppResult<()> {
-    if app.state::<AppState>().screenshot_picker.lock().is_some() {
+    let active = app.state::<AppState>().screenshot_picker.lock().is_some();
+    if active {
         platform::raise_window_no_activate(window_id);
+        // Keep the picker overlay above the raised window.
+        if let Some(picker) = app.get_webview_window(windowing::SCREENSHOT_PICKER_LABEL) {
+            if let Ok(handle) = picker.hwnd() {
+                platform::raise_window_topmost(handle.0 as isize as i64);
+            }
+        }
     }
     Ok(())
 }

@@ -32,7 +32,7 @@ const RESOLUTION_OPTIONS: SegmentedOption<ResolutionPreset>[] = [
   { value: "auto", label: "自动" },
   { value: "720p", label: "720P" },
   { value: "1080p", label: "1080P" },
-  { value: "1440p", label: "1440P" },
+  { value: "1440p", label: "2K" },
   { value: "2160p", label: "4K" },
 ];
 

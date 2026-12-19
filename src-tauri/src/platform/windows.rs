@@ -35,9 +35,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindowLongPtrW,
     GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SetCursorPos, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, GWL_EXSTYLE, GWL_STYLE, ICONINFO,
-    SetWindowPos, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GA_ROOT, HICON, HWND_TOPMOST, MONITORINFOF_PRIMARY, SM_CXCURSOR,
+    SetWindowPos, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GA_ROOT, HICON, HWND_NOTOPMOST, HWND_TOPMOST, MONITORINFOF_PRIMARY, SM_CXCURSOR,
     SM_CYCURSOR, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
-    SW_SHOW, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_CHILD, WS_EX_TOOLWINDOW,
+    SW_SHOW, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows_capture::monitor::Monitor as CaptureMonitor;
 
@@ -867,20 +867,69 @@ pub fn set_window_outer_rect(hwnd: i64, x: i32, y: i32, width: u32, height: u32)
 }
 
 
-/// Raise a window to the top of the normal (non-topmost) Z-order without
-/// activating it, so our picker overlay keeps keyboard/mouse focus while the
-/// underlying window becomes visible through the selection hole.
-pub fn raise_window_no_activate(hwnd: i64) {
+
+/// Set or clear a window's topmost state without activating it. Returns whether
+/// the window was already topmost before this call.
+pub fn set_window_topmost(hwnd: i64, topmost: bool) -> bool {
+    let handle = hwnd_from_i64(hwnd);
     unsafe {
+        let ex_style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+        let was_topmost = (ex_style as u32 & WS_EX_TOPMOST.0) != 0;
+        let insert_after = if topmost { Some(HWND_TOPMOST) } else { Some(HWND_NOTOPMOST) };
         let _ = SetWindowPos(
-            hwnd_from_i64(hwnd),
-            None,
+            handle,
+            insert_after,
             0,
             0,
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
+        was_topmost
+    }
+}
+
+/// Raise a window to the top of the normal (non-topmost) Z-order without
+/// activating it, so our picker overlay keeps keyboard/mouse focus while the
+/// underlying window becomes visible through the selection hole.
+pub fn raise_window_no_activate(hwnd: i64) {
+    let handle = hwnd_from_i64(hwnd);
+    unsafe {
+        let ex_style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+        let is_topmost = (ex_style as u32 & WS_EX_TOPMOST.0) != 0;
+        if is_topmost {
+            let _ = SetWindowPos(
+                handle,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        } else {
+            // Briefly promote to topmost and back to non-topmost: the window
+            // ends up at the very top of the normal Z-order (above every other
+            // normal window) without being activated.
+            let _ = SetWindowPos(
+                handle,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            let _ = SetWindowPos(
+                handle,
+                Some(HWND_NOTOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
 }
 

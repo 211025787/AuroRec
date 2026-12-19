@@ -123,13 +123,16 @@ export function SettingsPage() {
   const statusFor = (action: keyof ShortcutSettings) => shortcuts.find((item) => item.action === action);
 
   return (
-    <div className="page anim-page">
+    <div className="page anim-page page-fixed">
+      <div className="page-fixed-head">
       <header className="page-header">
         <div>
           <h1 className="page-title">设置</h1>
           <p className="page-subtitle">修改会自动保存</p>
         </div>
       </header>
+      </div>
+      <div className="page-fixed-body">
 
       <div className="settings-stack">
         <section>
@@ -291,6 +294,7 @@ export function SettingsPage() {
             </div>
           </Card>
         </section>
+      </div>
       </div>
     </div>
   );

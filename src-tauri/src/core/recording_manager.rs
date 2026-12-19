@@ -103,6 +103,8 @@ struct ActiveSession {
     worker_threads: Vec<JoinHandle<()>>,
     audio_threads: Vec<JoinHandle<()>>,
     supervisor: Option<JoinHandle<()>>,
+    /// Target window promoted to topmost for window recording; restored on stop.
+    topmost_hwnd: Option<i64>,
 }
 
 struct ManagerInner {
@@ -181,6 +183,9 @@ impl RecordingManager {
             inner.recording_id = None;
         }
         emit_state(app, &self.view());
+        // Show the floating toolbar right away so the user gets immediate
+        // feedback instead of waiting for encoder/audio/capture initialization.
+        windowing::on_recording_started(app);
 
         // Release the preview microphone monitor so the recording owns the device.
         let minimize_on_record = {
@@ -196,8 +201,23 @@ impl RecordingManager {
             thread::sleep(Duration::from_millis(220));
         }
 
+        // For a specific application window, bring it to the top so it cannot
+        // be hidden behind other windows while recording. It is restored when
+        // recording stops (only if it was not already topmost before).
+        let mut promoted_topmost: Option<i64> = None;
+        if req.mode == RecordMode::Window {
+            if let Some(hwnd) = req.window_id {
+                crate::platform::restore_window_if_minimized(hwnd);
+                let was_topmost = crate::platform::set_window_topmost(hwnd, true);
+                if !was_topmost {
+                    promoted_topmost = Some(hwnd);
+                }
+            }
+        }
+
         match self.start_pipeline(app, req) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.topmost_hwnd = promoted_topmost;
                 let view = {
                     let mut inner = self.inner.lock();
                     inner.active = Some(session);
@@ -212,6 +232,9 @@ impl RecordingManager {
                 Ok(view)
             }
             Err(error) => {
+                if let Some(hwnd) = promoted_topmost {
+                    crate::platform::set_window_topmost(hwnd, false);
+                }
                 let message = error.to_string();
                 let view = {
                     let mut inner = self.inner.lock();
@@ -222,7 +245,7 @@ impl RecordingManager {
                 };
                 emit_state(app, &view);
                 emit_error(app, &ErrorEvent { code: "start-failed".into(), message: message.clone() });
-                windowing::show_main_window(app);
+                windowing::on_recording_ended(app);
                 Err(AppError::msg(message))
             }
         }
@@ -538,6 +561,9 @@ impl RecordingManager {
             let _ = handle.join();
         }
         let _ = active.backend.stop();
+        if let Some(hwnd) = active.topmost_hwnd.take() {
+            crate::platform::set_window_topmost(hwnd, false);
+        }
 
         let result = finalize_active(app, &mut active);
         let view = match result {

@@ -16,22 +16,24 @@ export function RecordingToolbar() {
   }, []);
 
   const paused = view.state === "paused";
+  const starting = view.state === "preparing";
 
   return (
     <div className="toolbar-root">
       <div className="toolbar-capsule" data-tauri-drag-region>
         <div className="toolbar-dot-wrap" data-tauri-drag-region>
-          <span className={`toolbar-dot ${paused ? "paused" : "live"}`} />
+          <span className={`toolbar-dot ${paused || starting ? "paused" : "live"}`} />
         </div>
         <div className="toolbar-time tabular" data-tauri-drag-region>
           {formatDuration(view.duration)}
         </div>
-        {paused ? <span className="toolbar-badge">已暂停</span> : null}
+        {paused ? <span className="toolbar-badge">已暂停</span> : starting ? <span className="toolbar-badge">准备中</span> : null}
         <div className="toolbar-spacer" data-tauri-drag-region />
         <button
           type="button"
           className="toolbar-btn"
           title={paused ? "恢复录制" : "暂停录制"}
+          disabled={starting}
           onClick={() => void (paused ? resume() : pause())}
         >
           {paused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
