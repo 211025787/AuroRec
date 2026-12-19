@@ -137,3 +137,7 @@ pub fn raise_window_topmost(_hwnd: i64) {}
 pub fn set_auto_start(_enabled: bool) -> Result<(), String> {
     Ok(())
 }
+
+pub fn set_window_topmost(_hwnd: i64, _topmost: bool) -> bool {
+    false
+}

@@ -105,6 +105,8 @@ struct ActiveSession {
     supervisor: Option<JoinHandle<()>>,
     /// Target window promoted to topmost for window recording; restored on stop.
     topmost_hwnd: Option<i64>,
+    /// Keeps the target window above other windows while recording.
+    topmost_watcher: Option<JoinHandle<()>>,
 }
 
 struct ManagerInner {
@@ -205,19 +207,38 @@ impl RecordingManager {
         // be hidden behind other windows while recording. It is restored when
         // recording stops (only if it was not already topmost before).
         let mut promoted_topmost: Option<i64> = None;
+        let mut target_window: Option<i64> = None;
         if req.mode == RecordMode::Window {
             if let Some(hwnd) = req.window_id {
+                target_window = Some(hwnd);
                 crate::platform::restore_window_if_minimized(hwnd);
                 let was_topmost = crate::platform::set_window_topmost(hwnd, true);
+                crate::platform::bring_window_to_front(hwnd);
                 if !was_topmost {
                     promoted_topmost = Some(hwnd);
                 }
             }
         }
-
         match self.start_pipeline(app, req) {
             Ok(mut session) => {
                 session.topmost_hwnd = promoted_topmost;
+                if let Some(hwnd) = target_window {
+                    // Re-assert after pipeline setup and keep enforcing topmost while
+                    // recording, so the selected window (including multi-window apps)
+                    // can never be covered by other windows.
+                    crate::platform::set_window_topmost(hwnd, true);
+                    let watcher_stop = session.stop.clone();
+                    let watcher = std::thread::Builder::new()
+                        .name("aurorec-topmost".into())
+                        .spawn(move || {
+                            while !watcher_stop.load(Ordering::Relaxed) {
+                                crate::platform::set_window_topmost(hwnd, true);
+                                std::thread::sleep(std::time::Duration::from_millis(350));
+                            }
+                        })
+                        .ok();
+                    session.topmost_watcher = watcher;
+                }
                 let view = {
                     let mut inner = self.inner.lock();
                     inner.active = Some(session);
@@ -462,6 +483,8 @@ impl RecordingManager {
             worker_threads,
             audio_threads,
             supervisor: Some(supervisor),
+            topmost_hwnd: None,
+            topmost_watcher: None,
         })
     }
 
@@ -561,6 +584,9 @@ impl RecordingManager {
             let _ = handle.join();
         }
         let _ = active.backend.stop();
+        if let Some(handle) = active.topmost_watcher.take() {
+            let _ = handle.join();
+        }
         if let Some(hwnd) = active.topmost_hwnd.take() {
             crate::platform::set_window_topmost(hwnd, false);
         }
