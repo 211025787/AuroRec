@@ -4255,3 +4255,26 @@ html[data-surface="shot-immersive"] #root {
 .shot-pick-hint {
   animation: shot-hint-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+
+/* Keep page header / tabs fixed while long lists scroll inside the page body */
+.page-fixed {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page-fixed-head {
+  flex-shrink: 0;
+}
+
+.page-fixed-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 4px 22px 0;
+  margin-right: -4px;
+}

@@ -214,25 +214,28 @@ export function ScreenshotPage() {
   };
 
   return (
-    <div className="page anim-page">
+    <div className="page anim-page page-fixed">
+      <div className="page-fixed-head">
       <header className="page-header">
         <div>
           <h1 className="page-title">截图中心</h1>
           <p className="page-subtitle">快速截图、滚动长截图与图片标注，全部保存在本地</p>
         </div>
-        <div className="page-header-actions">
-          <button
-            type="button"
-            className="icon-button bordered"
-            title="刷新窗口与显示器列表"
-            onClick={() => {
-              void refreshSources();
-              void loadRecords();
-            }}
-          >
-            <RefreshCw size={16} strokeWidth={1.8} />
-          </button>
-        </div>
+        {tab === "records" ? (
+          <div className="page-header-actions">
+            <button
+              type="button"
+              className="icon-button bordered"
+              title="刷新截图记录"
+              onClick={() => {
+                void refreshSources();
+                void loadRecords();
+              }}
+            >
+              <RefreshCw size={16} strokeWidth={1.8} />
+            </button>
+          </div>
+        ) : null}
       </header>
 
       <div className="shot-tabs" role="tablist">
@@ -256,6 +259,8 @@ export function ScreenshotPage() {
           );
         })}
       </div>
+      </div>
+      <div className="page-fixed-body">
 
       {tab === "capture" ? (
         <div className="recorder-stack">
@@ -376,7 +381,7 @@ export function ScreenshotPage() {
                     value={longWindowId}
                     onPick={(picked) => setLongWindowId(picked.id)}
                     placeholder="选择可以滚动的应用窗口"
-                    emptyText="没有找到可截图的应用窗口，点击右上角刷新"
+                    emptyText="没有找到可截图的应用窗口，请稍后重试"
                   />
                 </>
               ) : (
@@ -506,6 +511,7 @@ export function ScreenshotPage() {
           {recordsLoading ? <div className="shot-record-loading">正在刷新截图记录…</div> : null}
         </div>
       ) : null}
+      </div>
     </div>
   );
 }

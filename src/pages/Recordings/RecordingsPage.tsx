@@ -57,7 +57,8 @@ export function RecordingsPage() {
   };
 
   return (
-    <div className="page anim-page">
+    <div className="page anim-page page-fixed">
+      <div className="page-fixed-head">
       <header className="page-header">
         <div>
           <h1 className="page-title">录制记录</h1>
@@ -78,6 +79,8 @@ export function RecordingsPage() {
           </button>
         </div>
       </header>
+      </div>
+      <div className="page-fixed-body">
 
       {!loaded ? (
         <div className="empty-state">
@@ -110,6 +113,7 @@ export function RecordingsPage() {
           ))}
         </div>
       )}
+      </div>
 
       {/* Quick preview modal */}
       <Modal open={!!preview} onClose={() => setPreview(null)} title={preview?.filename} wide>
