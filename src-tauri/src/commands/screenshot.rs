@@ -225,6 +225,12 @@ pub fn get_immersive_state(app: AppHandle) -> Option<ImmersiveContext> {
 }
 
 #[tauri::command]
+pub fn mark_long_mask_ready(app: AppHandle) -> AppResult<()> {
+    app.state::<AppState>().long_mask_ready.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn mark_immersive_ready(app: AppHandle) -> AppResult<()> {
     let host_picker = {
         let state = app.state::<AppState>();
@@ -330,9 +336,10 @@ pub fn confirm_long_region(
         EVENT_SCREENSHOT_LONG_REGION,
         LongRegionPayload { monitor_id: context.monitor_id.clone(), region: global },
     );
-    windowing::dismiss_region_selector(&app);
-    // Start capturing immediately; the user just scrolls the mouse wheel inside
-    // the framed area and presses Enter / 确定 when finished.
+    // Keep the selector frame visible until the long-capture mask is painted
+    // above it (the worker dismisses it seamlessly, avoiding any flash).
+    // Start capturing immediately; user scrolls inside the framed area and can
+    // finish with Enter or cancel with right-click / Esc.
     let req = LongShotRequest {
         target: Some("region".into()),
         window_id: None,
@@ -341,6 +348,7 @@ pub fn confirm_long_region(
         mode: Some("manual".into()),
     };
     if let Err(error) = screenshot::start_long_shot(&app, req) {
+        windowing::dismiss_region_selector(&app);
         windowing::show_main_window(&app);
         return Err(error);
     }

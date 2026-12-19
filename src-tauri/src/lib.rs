@@ -86,6 +86,7 @@ pub fn run() {
             commands::screenshot::close_editor_window_layout,
             commands::screenshot::get_immersive_state,
             commands::screenshot::mark_immersive_ready,
+            commands::screenshot::mark_long_mask_ready,
             commands::screenshot::close_immersive_editor,
             commands::screenshot::open_screenshot_immersive,
             commands::screenshot::start_long_screenshot,
@@ -200,6 +201,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         long_shot: Mutex::new(None),
         editor_window_restore: Mutex::new(None),
         immersive: Mutex::new(None),
+        long_mask_ready: AtomicBool::new(false),
     });
 
     if !loaded {

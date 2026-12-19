@@ -15,8 +15,13 @@ export function ShotOverlay() {
       setBusy(false);
       setState(event.payload);
     });
+    const resetPending = listen(EVENTS.screenshotOverlayReset, () => {
+      setBusy(false);
+      setState(null);
+    });
     return () => {
       void pending.then((unlisten) => unlisten());
+      void resetPending.then((unlisten) => unlisten());
     };
   }, []);
 

@@ -87,3 +87,5 @@ export const closeImmersiveEditor = () => invoke<void>("close_immersive_editor")
 export const openScreenshotImmersive = (id: string) => invoke<void>("open_screenshot_immersive", { id });
 
 export const markImmersiveReady = () => invoke<void>("mark_immersive_ready");
+
+export const markLongMaskReady = () => invoke<void>("mark_long_mask_ready");

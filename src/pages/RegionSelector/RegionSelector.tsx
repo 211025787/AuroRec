@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Check, X } from "lucide-react";
-import type { RegionContext } from "../../types";
+import type { RegionContext, LongMaskContext } from "../../types";
 import { cancelRegionSelector, getRegionContext, setPendingRegion } from "../../services/capture";
 import { confirmLongRegion, confirmScreenshotRegion } from "../../services/screenshot";
 import { errorText } from "../../utils/errors";
+import { EVENTS } from "../../services/events";
+import { LongShotMask } from "../../components/LongShotMask/LongShotMask";
 
 interface CssRect {
   x: number;
@@ -133,6 +136,7 @@ export function RegionSelector() {
   const [ratio, setRatio] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [longMask, setLongMask] = useState<LongMaskContext | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState>(null);
@@ -341,11 +345,24 @@ export function RegionSelector() {
   // finishes: normal screenshots capture right away, long screenshots start
   // scrolling capture immediately — no confirmation step needed.
   useEffect(() => {
+    const pending = listen<LongMaskContext>(EVENTS.screenshotLongMask, (event) => {
+      setLongMask(event.payload);
+    });
+    return () => {
+      void pending.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  useEffect(() => {
     const autoConfirm = ctx?.purpose === "screenshot" || ctx?.purpose === "longregion";
     if (!autoConfirm || !sel || dragRef.current || confirming || autoConfirmStartedRef.current) return;
     autoConfirmStartedRef.current = true;
     void confirmSelection(sel);
   }, [ctx?.purpose, sel, confirming, confirmSelection]);
+
+  if (longMask) {
+    return <LongShotMask initialCtx={longMask} />;
+  }
 
   if (loadError) {
     return (

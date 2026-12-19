@@ -27,7 +27,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    mouse_event, GetAsyncKeyState, MOUSEEVENTF_WHEEL, VK_LBUTTON, VK_RBUTTON, VK_RETURN,
+    mouse_event, GetAsyncKeyState, MOUSEEVENTF_WHEEL, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_RETURN,
 };
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -35,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindowLongPtrW,
     GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SetCursorPos, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, GWL_EXSTYLE, GWL_STYLE, ICONINFO,
-    SetWindowPos, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GA_ROOT, HICON, MONITORINFOF_PRIMARY, SM_CXCURSOR,
+    SetWindowPos, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GA_ROOT, HICON, HWND_TOPMOST, MONITORINFOF_PRIMARY, SM_CXCURSOR,
     SM_CYCURSOR, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
     SW_SHOW, WDA_EXCLUDEFROMCAPTURE, WINDOWPLACEMENT, WS_CHILD, WS_EX_TOOLWINDOW,
 };
@@ -1005,6 +1005,26 @@ pub fn mouse_right_down() -> bool {
 /// Returns true while the Enter key is held (used to confirm long screenshots).
 pub fn enter_key_down() -> bool {
     ((unsafe { GetAsyncKeyState(VK_RETURN.0 as i32) } as u16) & 0x8000) != 0
+}
+
+/// Returns true while the Escape key is held (used to cancel long screenshots).
+pub fn escape_key_down() -> bool {
+    ((unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) } as u16) & 0x8000) != 0
+}
+
+/// Raise a window above other topmost windows without activating it.
+pub fn raise_window_topmost(hwnd: i64) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd_from_i64(hwnd),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
 }
 
 /// Returns `true` when the capture backend is available on this system.

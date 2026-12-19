@@ -154,6 +154,7 @@ pub fn hide_shot_overlay(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SHOT_OVERLAY_LABEL) {
         let _ = window.hide();
     }
+    crate::core::event_manager::emit(app, "screenshot://overlay-reset", ());
 }
 
 
@@ -321,8 +322,7 @@ pub fn setup_long_mask(app: &AppHandle) -> AppResult<()> {
 /// Show the click-through fullscreen mask over the monitor while a region long
 /// screenshot is active: everything outside the selected region is dimmed and
 /// the selected region stays fully visible for manual scrolling.
-pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> AppResult<()> {
-    let monitor = platform::find_monitor(Some(monitor_id)).ok_or_else(|| AppError::msg("未找到区域所在显示器"))?;
+fn set_long_mask_context(app: &AppHandle, monitor: &platform::MonitorInfo, region: RegionRect) {
     {
         let state = app.state::<AppState>();
         *state.long_mask.lock() = Some(LongMaskContext {
@@ -337,15 +337,6 @@ pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> 
             region_width: region.width,
             region_height: region.height,
         });
-    }
-    if app.get_webview_window(LONG_MASK_LABEL).is_none() {
-        setup_long_mask(app)?;
-    }
-    if let Some(window) = app.get_webview_window(LONG_MASK_LABEL) {
-        let _ = window.set_ignore_cursor_events(true);
-        let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
-        let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
-        let _ = window.show();
     }
     crate::core::event_manager::emit(
         app,
@@ -363,6 +354,37 @@ pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> 
             "regionHeight": region.height,
         }),
     );
+}
+
+/// Host the long-capture mask directly inside the already-visible region
+/// selector window (in-place DOM swap), so there is no window show/hide flash.
+pub fn show_long_mask_in_selector(app: &AppHandle, monitor_id: &str, region: RegionRect) -> bool {
+    let Some(selector) = app.get_webview_window(REGION_SELECTOR_LABEL) else {
+        return false;
+    };
+    let Some(monitor) = platform::find_monitor(Some(monitor_id)) else {
+        return false;
+    };
+    let _ = selector.set_ignore_cursor_events(true);
+    set_long_mask_context(app, &monitor, region);
+    true
+}
+
+pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> AppResult<()> {
+    let monitor = platform::find_monitor(Some(monitor_id)).ok_or_else(|| AppError::msg("未找到区域所在显示器"))?;
+    set_long_mask_context(app, &monitor, region);
+    if app.get_webview_window(LONG_MASK_LABEL).is_none() {
+        setup_long_mask(app)?;
+    }
+    if let Some(window) = app.get_webview_window(LONG_MASK_LABEL) {
+        let _ = window.set_ignore_cursor_events(true);
+        let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
+        let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
+        let _ = window.show();
+        if let Ok(handle) = window.hwnd() {
+            platform::raise_window_topmost(handle.0 as isize as i64);
+        }
+    }
     Ok(())
 }
 
@@ -451,6 +473,7 @@ pub fn open_long_preview(app: &AppHandle, monitor_id: Option<&str>, region: Opti
             position_long_preview(&window, &monitor, region);
         }
         let _ = window.show();
+        crate::core::event_manager::emit(app, "screenshot://long-preview-open", ());
     }
 }
 
@@ -458,6 +481,7 @@ pub fn close_long_preview(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LONG_PREVIEW_LABEL) {
         let _ = window.hide();
     }
+    crate::core::event_manager::emit(app, "screenshot://long-preview-reset", ());
 }
 
 

@@ -25,4 +25,7 @@ export const EVENTS = {
   screenshotRecordUpdated: "screenshot://record-updated",
   screenshotPickerOpen: "screenshot://picker-open",
   screenshotPickerReset: "screenshot://picker-reset",
+  screenshotOverlayReset: "screenshot://overlay-reset",
+  screenshotLongPreviewOpen: "screenshot://long-preview-open",
+  screenshotLongPreviewReset: "screenshot://long-preview-reset",
 } as const;

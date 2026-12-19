@@ -247,9 +247,15 @@ function drawShape(ctx: CanvasRenderingContext2D, image: HTMLImageElement, shape
 /** Fullscreen immersive in-place screenshot editor (dimmed backdrop, frozen
  *  screenshot at its screen position, selection frame/handles/size badge, and
  *  a floating annotation toolbar). */
-export function ImmersiveEditor({ initialState = null }: { initialState?: ImmersiveContext | null }) {
+export function ImmersiveEditor({
+  initialState = null,
+  initialImage = null,
+}: {
+  initialState?: ImmersiveContext | null;
+  initialImage?: HTMLImageElement | null;
+}) {
   const [context, setContext] = useState<ImmersiveContext | null>(initialState ?? null);
-  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [image, setImage] = useState<HTMLImageElement | null>(initialImage ?? null);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
 
   const [tool, setTool] = useState<Tool>("rect");
@@ -373,6 +379,8 @@ export function ImmersiveEditor({ initialState = null }: { initialState?: Immers
       setImage(null);
       return;
     }
+    // Already decoded (preloaded by the picker) — keep the same image element.
+    if (image && image.src === imageData) return;
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
@@ -383,6 +391,7 @@ export function ImmersiveEditor({ initialState = null }: { initialState?: Immers
       cancelled = true;
       img.onload = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imageData, recordId]);
 
   useEffect(() => {

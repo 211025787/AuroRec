@@ -81,7 +81,7 @@ export function ScreenshotPicker() {
   const [draft, setDraft] = useState<CssRect | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editorState, setEditorState] = useState<ImmersiveContext | null>(null);
+  const [editorState, setEditorState] = useState<{ state: ImmersiveContext; image: HTMLImageElement | null } | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState>(null);
@@ -226,9 +226,15 @@ export function ScreenshotPicker() {
     });
     const editorPending = listen(EVENTS.screenshotImmersiveOpen, () => {
       // The backend reuses this already-visible window as the immersive editor.
+      // Decode the captured image first so the frame stays identical and the
+      // editor (with its toolbar) can animate in smoothly once ready.
       getImmersiveState()
         .then((state) => {
-          if (state) setEditorState(state);
+          if (!state) return;
+          const img = new Image();
+          img.onload = () => setEditorState({ state, image: img });
+          img.onerror = () => setEditorState({ state, image: null });
+          img.src = state.imageData;
         })
         .catch(() => {});
     });
@@ -409,6 +415,9 @@ export function ScreenshotPicker() {
       const phys = toPhysRect(finalCss);
       setDraft(null);
       if (finalCss.w >= MIN_REGION && finalCss.h >= MIN_REGION && phys) {
+        // Keep the selection frame on screen while capturing — the editor will
+        // take over the exact same frame and animate its UI in from below.
+        setRegion({ css: finalCss, phys });
         // Release-to-capture: no confirmation step.
         void captureRegionPhys(phys);
       }
@@ -434,7 +443,7 @@ export function ScreenshotPicker() {
   };
 
   if (editorState) {
-    return <ImmersiveEditor initialState={editorState} />;
+    return <ImmersiveEditor initialState={editorState.state} initialImage={editorState.image} />;
   }
   if (loadError) {
     return (

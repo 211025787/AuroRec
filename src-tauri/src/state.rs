@@ -145,4 +145,5 @@ pub struct AppState {
     pub long_shot: Mutex<Option<crate::screenshot::LongShotControl>>,
     pub editor_window_restore: Mutex<Option<EditorWindowRestore>>,
     pub immersive: Mutex<Option<ImmersiveContext>>,
+    pub long_mask_ready: AtomicBool,
 }

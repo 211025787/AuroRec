@@ -127,3 +127,9 @@ pub fn window_outer_rect(_hwnd: i64) -> Option<(i32, i32, u32, u32)> {
 pub fn set_window_outer_rect(_hwnd: i64, _x: i32, _y: i32, _width: u32, _height: u32) {}
 
 pub fn raise_window_no_activate(_hwnd: i64) {}
+
+pub fn escape_key_down() -> bool {
+    false
+}
+
+pub fn raise_window_topmost(_hwnd: i64) {}

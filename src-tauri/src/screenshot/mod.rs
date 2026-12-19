@@ -690,9 +690,9 @@ fn finish_long(
     width: u32,
     editor_rect: Option<(i32, i32, u32, u32)>,
 ) -> AppResult<ScreenshotView> {
-    windowing::hide_shot_overlay(app);
-    windowing::close_long_mask(app);
-    windowing::close_long_preview(app);
+    // Keep the dim mask + live preview visible while encoding/saving so the
+    // desktop never flashes; the overlays are dismissed right after the
+    // centered immersive editor window is shown on top.
     let raw = RawImage { width, height: acc_height, rgba: acc.to_vec() };
     let (mut view, bytes) = save_raw_image(app, &raw, "long")?;
     view.image_data = None;
@@ -704,6 +704,9 @@ fn finish_long(
     // Long screenshots are not pinned to the original region position: the
     // immersive editor centers the stitched image at native screen pixel scale.
     open_immersive_editor(app, view.record.clone(), image_data, None, monitor_id.as_deref())?;
+    // Give the immersive window a couple of frames to present its placeholder
+    // before the worker cleanup hides the long mask/preview underneath it.
+    thread::sleep(Duration::from_millis(90));
     Ok(view)
 }
 
@@ -753,6 +756,7 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
             windowing::close_long_mask(&app_clone);
             windowing::close_long_preview(&app_clone);
             windowing::hide_shot_overlay(&app_clone);
+            windowing::dismiss_region_selector(&app_clone);
             match result {
                 Ok(Some(view)) => {
                     emit(&app_clone, EVENT_SCREENSHOT_CAPTURED, view);
@@ -805,19 +809,51 @@ fn run_long_worker(
             target
         }
     };
+    let mut selector_hosts_mask = false;
     if let Some((monitor_id, region)) = &region_mask {
-        if let Err(error) = windowing::open_long_mask(app, monitor_id, *region) {
-            tracing::warn!("failed to open long screenshot mask: {error}");
-        }
         if let Some(state) = app.try_state::<AppState>() {
+            state.long_mask_ready.store(false, Ordering::Relaxed);
             *state.long_preview.lock() = None;
+        }
+        selector_hosts_mask = windowing::show_long_mask_in_selector(app, monitor_id, *region);
+        if !selector_hosts_mask {
+            if let Err(error) = windowing::open_long_mask(app, monitor_id, *region) {
+                tracing::warn!("failed to open long screenshot mask: {error}");
+            }
         }
         windowing::open_long_preview(app, Some(monitor_id), Some(*region));
     }
     let preview_active = region_mask.is_some();
     let editor_rect = editor_capture_rect(&resolved);
     windowing::show_shot_overlay(app);
-    thread::sleep(Duration::from_millis(30));
+    if preview_active {
+        // For region long capture the mask is rendered in place inside the
+        // already-visible selector window; wait briefly for that DOM swap to be
+        // painted. For the standalone mask-window fallback, keep the selector
+        // underneath until the mask confirms paint, then dismiss the selector.
+        let wait_start = Instant::now();
+        while wait_start.elapsed() < Duration::from_millis(700) {
+            let ready = app
+                .try_state::<AppState>()
+                .map(|state| state.long_mask_ready.load(Ordering::Relaxed))
+                .unwrap_or(true);
+            if ready {
+                break;
+            }
+            if cancel.load(Ordering::Relaxed) {
+                if !selector_hosts_mask {
+                    windowing::dismiss_region_selector(app);
+                }
+                return Ok(None);
+            }
+            thread::sleep(Duration::from_millis(8));
+        }
+        thread::sleep(Duration::from_millis(16));
+        if !selector_hosts_mask {
+            windowing::dismiss_region_selector(app);
+        }
+    }
+    thread::sleep(Duration::from_millis(15));
     // Overlay windows may briefly steal focus; return focus to the stored target
     // window so mouse-wheel scrolling reaches the app underneath.
     if let Some(hwnd) = focus_hwnd {
@@ -864,11 +900,20 @@ fn run_long_worker(
         // still running), so fast scrolling doesn't skip content; finish on
         // Enter or the "确定" button.
         let mut last_enter = platform::enter_key_down();
+        let mut last_right = platform::mouse_right_down();
+        let mut last_esc = platform::escape_key_down();
         let mut last_poll = Instant::now();
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(None);
             }
+            let right_now = platform::mouse_right_down();
+            let esc_now = platform::escape_key_down();
+            if (right_now && !last_right) || (esc_now && !last_esc) {
+                return Ok(None);
+            }
+            last_right = right_now;
+            last_esc = esc_now;
             match rx.try_recv() {
                 Ok(LongAction::Cancel) => return Ok(None),
                 Ok(LongAction::Finish) => return Ok(Some(finish_long(app, &acc, acc_height, width as u32, editor_rect)?)),
@@ -913,10 +958,19 @@ fn run_long_worker(
     }
 
     if manual {
+        let mut last_right = platform::mouse_right_down();
+        let mut last_esc = platform::escape_key_down();
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(None);
             }
+            let right_now = platform::mouse_right_down();
+            let esc_now = platform::escape_key_down();
+            if (right_now && !last_right) || (esc_now && !last_esc) {
+                return Ok(None);
+            }
+            last_right = right_now;
+            last_esc = esc_now;
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(LongAction::Cancel) => return Ok(None),
                 Ok(LongAction::Finish) => {
@@ -972,10 +1026,19 @@ fn run_long_worker(
     // apps that scroll aggressively per notch; more steps are allowed below.
     let notches = if height > 900 { 2 } else { 1 };
     let started = Instant::now();
+    let mut last_right = platform::mouse_right_down();
+    let mut last_esc = platform::escape_key_down();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
+        let right_now = platform::mouse_right_down();
+        let esc_now = platform::escape_key_down();
+        if (right_now && !last_right) || (esc_now && !last_esc) {
+            return Ok(None);
+        }
+        last_right = right_now;
+        last_esc = esc_now;
         if stop.load(Ordering::Relaxed) {
             return Ok(Some(finish_long(app, &acc, acc_height, width as u32, editor_rect)?));
         }
