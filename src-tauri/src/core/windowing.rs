@@ -12,6 +12,11 @@ use crate::state::{
     AppState, EditorWindowRestore, LongMaskContext, RegionPurpose, RegionSelectorContext, ScreenshotPickerContext,
 };
 
+
+/// Chromium/WebView2 switches tuned to reduce memory footprint while keeping
+/// hardware compositing (GPU runs inside the browser process -> one less process).
+const WEBVIEW_MEMORY_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeOnRamp,msEdgeFRE,CalculateNativeWinOcclusion --in-process-gpu --disable-background-networking --disable-component-update --disable-extensions --disable-sync --disable-breakpad --disable-crash-reporter --renderer-process-limit=1 --process-per-site --js-flags=--max-old-space-size=64";
+
 pub const MAIN_LABEL: &str = "main";
 pub const TOOLBAR_LABEL: &str = "toolbar";
 pub const REGION_SELECTOR_LABEL: &str = "region-select";
@@ -77,6 +82,7 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .inner_size(960.0, 680.0)
         .min_inner_size(760.0, 560.0)
         .center()
@@ -147,8 +153,10 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
 }
 
 pub fn hide_main_window(app: &AppHandle) {
+    // Destroy the main window WebView while capturing to keep peak memory low;
+    // it is recreated lazily if it was open before the capture.
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
 }
 
@@ -185,6 +193,7 @@ pub fn setup_toolbar(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, TOOLBAR_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 录制控制")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .inner_size(TOOLBAR_WIDTH, TOOLBAR_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -223,6 +232,7 @@ pub fn setup_shot_overlay(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, SHOT_OVERLAY_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 截图状态")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .inner_size(SHOT_OVERLAY_WIDTH, SHOT_OVERLAY_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -279,6 +289,7 @@ pub fn setup_screenshot_picker(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, SCREENSHOT_PICKER_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 智能截图")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -351,9 +362,7 @@ pub fn open_screenshot_picker(
         .get_webview_window(SCREENSHOT_PICKER_LABEL)
         .ok_or_else(|| AppError::msg("无法创建智能截图窗口"))?;
     capture_main_visibility(app);
-    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
-        let _ = main.hide();
-    }
+    hide_main_window(app);
     let _ = window.set_position(PhysicalPosition::new(monitor.x, monitor.y));
     let _ = window.set_size(PhysicalSize::new(monitor.width.max(16), monitor.height.max(16)));
     crate::core::event_manager::emit(app, "screenshot://picker-open", ());
@@ -417,6 +426,7 @@ pub fn setup_long_mask(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, LONG_MASK_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 长截图选区")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -546,6 +556,7 @@ pub fn setup_long_preview(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, LONG_PREVIEW_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 长截图预览")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .inner_size(LONG_PREVIEW_WIDTH, LONG_PREVIEW_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -744,6 +755,7 @@ pub fn setup_immersive_window(app: &AppHandle) -> AppResult<()> {
     }
     let window = WebviewWindowBuilder::new(app, IMMERSIVE_LABEL, WebviewUrl::App("index.html".into()))
         .title("AuroRec 截图编辑")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -872,13 +884,13 @@ fn open_region_selector_ex(
     if let Some(existing) = app.get_webview_window(REGION_SELECTOR_LABEL) {
         let _ = existing.destroy();
     }
-    // Hide the main window so it does not obstruct the selection.
-    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
-        let _ = main.hide();
-    }
+    // Destroy the main window WebView so it does not obstruct selection and
+    // does not consume memory during capture.
+    hide_main_window(app);
 
     let window = WebviewWindowBuilder::new(app, REGION_SELECTOR_LABEL, WebviewUrl::App("index.html".into()))
         .title("选择录制区域")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)

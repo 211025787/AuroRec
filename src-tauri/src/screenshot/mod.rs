@@ -842,12 +842,14 @@ fn run_long_worker(
             if let Err(error) = windowing::open_long_mask(app, monitor_id, *region) {
                 tracing::warn!("failed to open long screenshot mask: {error}");
             }
+            windowing::open_long_preview(app, Some(monitor_id), Some(*region));
         }
-        windowing::open_long_preview(app, Some(monitor_id), Some(*region));
     }
     let preview_active = region_mask.is_some();
     let editor_rect = editor_capture_rect(&resolved);
-    windowing::show_shot_overlay(app);
+    if !selector_hosts_mask {
+        windowing::show_shot_overlay(app);
+    }
     if preview_active {
         // For region long capture the mask is rendered in place inside the
         // already-visible selector window; wait briefly for that DOM swap to be

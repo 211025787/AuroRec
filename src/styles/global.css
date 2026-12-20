@@ -4278,3 +4278,30 @@ html[data-surface="shot-immersive"] #root {
   padding: 2px 4px 22px 0;
   margin-right: -4px;
 }
+
+
+/* Hosted long-capture status pill and live preview inside selector window */
+.long-mask-status {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.long-mask-status .shot-overlay-root {
+  width: auto;
+  height: auto;
+  padding: 0;
+}
+
+.long-mask-preview {
+  position: absolute;
+  pointer-events: none;
+}
+
+.long-mask-preview .long-preview-root {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+}

@@ -65,8 +65,11 @@ export const useRecordingStore = create<RecordingStoreState>((set, get) => ({
 
   refreshState: async () => {
     try {
-      const view = await recordingApi.getRecordingState();
-      set({ view: { ...view, duration: 0 } });
+      const [view, lastCompletion] = await Promise.all([
+        recordingApi.getRecordingState(),
+        recordingApi.getLastCompletion().catch(() => null),
+      ]);
+      set({ view: { ...view, duration: 0 }, completion: lastCompletion ?? null });
     } catch {
       // ignore on startup
     }
@@ -112,5 +115,8 @@ export const useRecordingStore = create<RecordingStoreState>((set, get) => ({
     }
   },
 
-  dismissCompletion: () => set({ completion: null }),
+  dismissCompletion: () => {
+    void recordingApi.clearLastCompletion().catch(() => {});
+    set({ completion: null });
+  },
 }));

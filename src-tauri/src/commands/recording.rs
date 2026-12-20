@@ -33,3 +33,13 @@ pub async fn stop_recording(app: AppHandle) -> AppResult<RecordingStateView> {
 pub fn get_recording_state(app: AppHandle) -> RecordingStateView {
     app.state::<AppState>().manager.view()
 }
+
+#[tauri::command]
+pub fn get_last_completion(app: AppHandle) -> Option<crate::storage::RecordingRecord> {
+    app.state::<AppState>().last_completion.lock().clone()
+}
+
+#[tauri::command]
+pub fn clear_last_completion(app: AppHandle) {
+    *app.state::<AppState>().last_completion.lock() = None;
+}

@@ -149,4 +149,7 @@ pub struct AppState {
     /// Whether the main window was visible before the current screenshot session.
     pub restore_main_after_screenshot: AtomicBool,
     pub overlay_state: Mutex<Option<crate::screenshot::OverlayEvent>>,
+    /// Last completed recording, used to restore the completion page when the
+    /// main window is recreated after recording.
+    pub last_completion: Mutex<Option<crate::storage::RecordingRecord>>,
 }

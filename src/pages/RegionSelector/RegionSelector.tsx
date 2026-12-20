@@ -361,7 +361,7 @@ export function RegionSelector() {
   }, [ctx?.purpose, sel, confirming, confirmSelection]);
 
   if (longMask) {
-    return <LongShotMask initialCtx={longMask} />;
+    return <LongShotMask initialCtx={longMask} hosted />;
   }
 
   if (loadError) {

@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { LongMaskContext } from "../../types";
 import { getLongMaskContext, markLongMaskReady } from "../../services/screenshot";
+import { LongPreview } from "../LongPreview/LongPreview";
+import { ShotOverlay } from "../ShotOverlay/ShotOverlay";
 import { EVENTS } from "../../services/events";
 
 /** Click-through fullscreen overlay shown during a region long screenshot:
  *  everything outside the framed region is dimmed while the region itself
  *  stays clear so the user can scroll and watch the live content. */
-export function LongShotMask({ initialCtx = null }: { initialCtx?: LongMaskContext | null }) {
+export function LongShotMask({ initialCtx = null, hosted = false }: { initialCtx?: LongMaskContext | null; hosted?: boolean }) {
   const [ctx, setCtx] = useState<LongMaskContext | null>(initialCtx ?? null);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
 
@@ -66,6 +68,13 @@ export function LongShotMask({ initialCtx = null }: { initialCtx?: LongMaskConte
   const width = right - left;
   const height = bottom - top;
 
+  const previewWidth = 236;
+  const previewHeight = Math.min(500, Math.max(160, viewport.height - 16));
+  let previewLeft = right + 12;
+  previewLeft = Math.min(Math.max(previewLeft, 8), Math.max(8, viewport.width - previewWidth - 8));
+  let previewTop = top + height / 2 - previewHeight / 2;
+  previewTop = Math.min(Math.max(previewTop, 8), Math.max(8, viewport.height - previewHeight - 8));
+
   return (
     <div className="long-mask-root">
       <div className="long-mask-dim" style={{ left: 0, top: 0, width: viewport.width, height: top }} />
@@ -86,6 +95,19 @@ export function LongShotMask({ initialCtx = null }: { initialCtx?: LongMaskConte
           滚动截取区域 · {ctx.regionWidth} × {ctx.regionHeight}
         </span>
       </div>
+      {hosted ? (
+        <>
+          <div className="long-mask-status">
+            <ShotOverlay />
+          </div>
+          <div
+            className="long-mask-preview"
+            style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }}
+          >
+            <LongPreview />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

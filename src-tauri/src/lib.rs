@@ -43,6 +43,8 @@ pub fn run() {
             commands::recording::resume_recording,
             commands::recording::stop_recording,
             commands::recording::get_recording_state,
+            commands::recording::get_last_completion,
+            commands::recording::clear_last_completion,
             commands::capture::get_capture_sources,
             commands::capture::check_permissions,
             commands::capture::open_region_selector,
@@ -205,6 +207,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         long_mask_ready: AtomicBool::new(false),
         restore_main_after_screenshot: AtomicBool::new(false),
         overlay_state: Mutex::new(None),
+        last_completion: Mutex::new(None),
     });
 
     if !loaded {

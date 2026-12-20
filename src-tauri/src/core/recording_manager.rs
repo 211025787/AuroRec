@@ -184,6 +184,9 @@ impl RecordingManager {
             inner.output_path = None;
             inner.recording_id = None;
         }
+        if let Some(state) = app.try_state::<AppState>() {
+            *state.last_completion.lock() = None;
+        }
         emit_state(app, &self.view());
         // Show the floating toolbar right away so the user gets immediate
         // feedback instead of waiting for encoder/audio/capture initialization.
@@ -199,7 +202,9 @@ impl RecordingManager {
         // Minimize the main window before capture starts so it never appears in
         // the recorded frames or the video thumbnail.
         if minimize_on_record {
-            windowing::minimize_main_window(app);
+            // Destroy the main window WebView instead of merely hiding it to
+            // keep recording memory low; it is recreated when recording ends.
+            windowing::close_main_to_tray(app);
             thread::sleep(Duration::from_millis(220));
         }
 
@@ -603,6 +608,9 @@ impl RecordingManager {
                     inner.error = None;
                     inner.view()
                 };
+                if let Some(state) = app.try_state::<AppState>() {
+                    *state.last_completion.lock() = Some(record.clone());
+                }
                 emit_stopped(
                     app,
                     &StoppedEvent {

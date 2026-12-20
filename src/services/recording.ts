@@ -11,3 +11,7 @@ export const resumeRecording = () => invoke<RecordingStateView>("resume_recordin
 export const stopRecording = () => invoke<RecordingStateView>("stop_recording");
 
 export const getRecordingState = () => invoke<RecordingStateView>("get_recording_state");
+
+export const getLastCompletion = () => invoke<import("../types").RecordingRecord | null>("get_last_completion");
+
+export const clearLastCompletion = () => invoke<void>("clear_last_completion");
