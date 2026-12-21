@@ -599,8 +599,30 @@ fn position_long_preview(window: &WebviewWindow, monitor: &platform::MonitorInfo
     let height = LONG_PREVIEW_HEIGHT * scale;
     let (mut x, mut y) = if let Some(region) = region {
         let gap = 12.0 * scale;
+        let edge = 8.0 * scale;
+        let monitor_left = monitor.x as f64 + edge;
+        let monitor_right = monitor.x as f64 + monitor.width as f64 - edge;
+        let region_left = region.x as f64;
+        let region_right = region.x as f64 + region.width as f64;
+        let right_space = monitor_right - region_right - gap;
+        let left_space = region_left - monitor_left - gap;
+        let right_fits = right_space >= width;
+        let left_fits = left_space >= width;
+        // Prefer the side with more free space; near the right screen edge the
+        // preview flips to the left of the selection region.
+        let prefer_left = left_space > right_space;
+        let on_left = if prefer_left {
+            left_fits || !right_fits
+        } else {
+            !right_fits && left_fits
+        };
+        let px = if on_left {
+            region_left - gap - width
+        } else {
+            region_right + gap
+        };
         (
-            region.x as f64 + region.width as f64 + gap,
+            px,
             region.y as f64 + region.height as f64 / 2.0 - height / 2.0,
         )
     } else {

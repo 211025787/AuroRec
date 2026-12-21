@@ -70,8 +70,25 @@ export function LongShotMask({ initialCtx = null, hosted = false }: { initialCtx
 
   const previewWidth = 236;
   const previewHeight = Math.min(500, Math.max(160, viewport.height - 16));
-  let previewLeft = right + 12;
-  previewLeft = Math.min(Math.max(previewLeft, 8), Math.max(8, viewport.width - previewWidth - 8));
+  const previewGap = 12;
+  const previewEdge = 8;
+  // Pick the side with more free space so the live preview never blocks the
+  // selected content (e.g. near the right edge it flips to the left side).
+  const previewRightSpace = viewport.width - right - previewGap - previewEdge;
+  const previewLeftSpace = left - previewGap - previewEdge;
+  const previewRightFits = previewRightSpace >= previewWidth;
+  const previewLeftFits = previewLeftSpace >= previewWidth;
+  const previewPreferLeft = previewLeftSpace > previewRightSpace;
+  let previewOnLeft: boolean;
+  if (previewPreferLeft) {
+    previewOnLeft = previewLeftFits || !previewRightFits;
+  } else {
+    previewOnLeft = !previewRightFits && previewLeftFits;
+  }
+  let previewLeft = previewOnLeft ? left - previewGap - previewWidth : right + previewGap;
+  if (previewOnLeft && !previewLeftFits) previewLeft = previewEdge;
+  if (!previewOnLeft && !previewRightFits) previewLeft = viewport.width - previewWidth - previewEdge;
+  previewLeft = Math.min(Math.max(previewLeft, previewEdge), Math.max(previewEdge, viewport.width - previewWidth - previewEdge));
   let previewTop = top + height / 2 - previewHeight / 2;
   previewTop = Math.min(Math.max(previewTop, 8), Math.max(8, viewport.height - previewHeight - 8));
 
@@ -101,7 +118,7 @@ export function LongShotMask({ initialCtx = null, hosted = false }: { initialCtx
             <ShotOverlay />
           </div>
           <div
-            className="long-mask-preview"
+            className={`long-mask-preview ${previewOnLeft ? "on-left" : "on-right"}`}
             style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }}
           >
             <LongPreview />

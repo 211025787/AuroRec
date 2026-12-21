@@ -4411,3 +4411,26 @@ html[data-surface="shot-immersive"] #root {
 .long-mask-status .shot-overlay-root {
   pointer-events: auto;
 }
+
+
+/* Live preview slides in from whichever side it is placed on */
+@keyframes long-preview-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-26px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.long-mask-preview.on-left .long-preview-panel {
+  animation-name: long-preview-in-left;
+  transform-origin: left center;
+}
+
+.long-mask-preview.on-right .long-preview-panel {
+  animation-name: long-preview-in;
+  transform-origin: right center;
+}
