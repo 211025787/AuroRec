@@ -4305,3 +4305,109 @@ html[data-surface="shot-immersive"] #root {
   height: 100%;
   padding: 4px;
 }
+
+
+/* Immersive editor: side actions to start scrolling long capture in place */
+.immersive-scroll-actions {
+  position: absolute;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+  background: #ffffff;
+  color: #1c1c1e;
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  animation: immersive-toolbar-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.immersive-scroll-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 88px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: #f2f2f7;
+  color: #1c1c1e;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.immersive-scroll-btn:hover:not(:disabled) {
+  background: #e8f2ff;
+  color: #0a84ff;
+}
+
+.immersive-scroll-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.immersive-toolbar {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.immersive-root.scroll-launching .immersive-toolbar {
+  animation: none;
+  opacity: 0;
+  transform: translateY(30px) scale(0.96);
+  pointer-events: none;
+}
+
+.immersive-root.scroll-launching .immersive-scroll-actions {
+  animation: none;
+  opacity: 0;
+  transform: translateX(16px);
+  pointer-events: none;
+}
+
+.immersive-root.scroll-launching .immersive-handle,
+.immersive-root.scroll-launching .immersive-badge {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+
+/* Scroll-launch transition: fade the editor frame out and bring the long-shot
+   mask in smoothly so there is no flash between editor and capture overlay. */
+.immersive-root.scroll-launching {
+  pointer-events: none;
+}
+
+
+@keyframes long-mask-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.long-mask-dim,
+.long-mask-selection {
+  animation: long-mask-fade-in 0.24s ease-out both;
+}
+
+
+/* Hosted long-capture overlay inside editor/selector windows: the frame is
+   already on screen, so keep the dim/frame steady and only animate the live
+   preview and top confirm pill in. */
+.long-mask-root.hosted .long-mask-dim,
+.long-mask-root.hosted .long-mask-selection {
+  animation: none;
+}
+
+.long-mask-status .shot-overlay-root {
+  pointer-events: auto;
+}

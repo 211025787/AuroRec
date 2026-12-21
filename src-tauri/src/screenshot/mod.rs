@@ -538,6 +538,8 @@ pub fn open_immersive_editor(
     image_data: String,
     rect: Option<RegionRect>,
     monitor_id: Option<&str>,
+    target_kind: Option<&str>,
+    window_id: Option<i64>,
 ) -> AppResult<()> {
     let monitor = monitor_for_rect_or_id(rect.as_ref(), monitor_id);
     let state_for_picker = app.state::<AppState>();
@@ -555,8 +557,16 @@ pub fn open_immersive_editor(
             monitor_height: monitor.height,
             scale_factor: monitor.scale_factor,
             rect,
+            target_kind: target_kind.map(|value| value.to_string()),
+            window_id,
             host_picker: picker_active,
         });
+    }
+    if let Some(window) = app.get_webview_window(windowing::SCREENSHOT_PICKER_LABEL) {
+        let _ = window.set_ignore_cursor_events(false);
+    }
+    if let Some(window) = app.get_webview_window(windowing::IMMERSIVE_LABEL) {
+        let _ = window.set_ignore_cursor_events(false);
     }
     if picker_active {
         // Reuse the already visible smart-picker window as the editor surface:
@@ -589,7 +599,7 @@ pub fn open_immersive_for_record(app: &AppHandle, id: &str) -> AppResult<()> {
     let bytes = std::fs::read(&record.file_path)
         .map_err(|error| AppError::msg(format!("读取截图文件失败：{error}")))?;
     let image_data = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
-    open_immersive_editor(app, record, image_data, None, None)
+    open_immersive_editor(app, record, image_data, None, None, None, None)
 }
 
 /// Blocking screenshot capture used by async commands and global shortcuts.
@@ -599,6 +609,11 @@ pub fn take_screenshot_blocking(app: &AppHandle, req: &TakeScreenshotRequest) ->
         CaptureTarget::Monitor { monitor_id } => monitor_id.clone(),
         CaptureTarget::Region { monitor_id, .. } => Some(monitor_id.clone()),
         CaptureTarget::Window { .. } => None,
+    };
+    let (source_target_kind, source_window_id) = match &resolved.target {
+        CaptureTarget::Window { hwnd } => (Some("window".to_string()), Some(*hwnd)),
+        CaptureTarget::Region { .. } => (Some("region".to_string()), None),
+        CaptureTarget::Monitor { .. } => (Some("monitor".to_string()), None),
     };
     let result = (|| -> AppResult<ScreenshotView> {
         if req.delay_secs > 0 {
@@ -670,6 +685,8 @@ pub fn take_screenshot_blocking(app: &AppHandle, req: &TakeScreenshotRequest) ->
             image_data,
             display_rect,
             monitor_id.as_deref(),
+            source_target_kind.as_deref(),
+            source_window_id,
         )?;
         Ok(view)
     })();
@@ -717,14 +734,69 @@ fn finish_long(
         .map(|rect| monitor_for_rect_or_id(Some(rect), None).id);
     // Long screenshots are not pinned to the original region position: the
     // immersive editor centers the stitched image at native screen pixel scale.
-    open_immersive_editor(app, view.record.clone(), image_data, None, monitor_id.as_deref())?;
+    open_immersive_editor(app, view.record.clone(), image_data, None, monitor_id.as_deref(), None, None)?;
     // Give the immersive window a couple of frames to present its placeholder
     // before the worker cleanup hides the long mask/preview underneath it.
     thread::sleep(Duration::from_millis(90));
     Ok(view)
 }
 
+/// Start a scrolling (long) screenshot from the currently open normal
+/// screenshot editor, reusing its original target (window or custom region).
+/// The editor stays visible while the long-capture overlay starts and animates
+/// in, then is dismissed afterwards so there is no flash between the two UIs.
+pub fn start_long_from_editor(app: &AppHandle, mode: &str) -> AppResult<()> {
+    if mode != "auto" && mode != "manual" {
+        return Err(AppError::msg("未知的滚动截图模式"));
+    }
+    let (target_kind, window_id, monitor_id, rect) = {
+        let state = app.state::<AppState>();
+        let guard = state.immersive.lock();
+        let ctx = guard
+            .as_ref()
+            .ok_or_else(|| AppError::msg("当前没有正在编辑的截图"))?;
+        (ctx.target_kind.clone(), ctx.window_id, ctx.monitor_id.clone(), ctx.rect)
+    };
+    let req = match target_kind.as_deref() {
+        Some("window") => {
+            let wid = window_id.ok_or_else(|| AppError::msg("未找到原始目标窗口，请重新截图后再试"))?;
+            crate::capture::resolve_target(RecordMode::Window, None, Some(wid), None)
+                .map_err(|error| AppError::msg(format!("目标窗口已不可用：{error}")))?;
+            LongShotRequest {
+                target: Some("window".into()),
+                window_id: Some(wid),
+                monitor_id: None,
+                region: None,
+                mode: Some(mode.to_string()),
+            }
+        }
+        Some("region") => {
+            let region = rect.ok_or_else(|| AppError::msg("未找到原始截图区域，请重新截图后再试"))?;
+            if region.width < 16 || region.height < 16 {
+                return Err(AppError::msg("原始截图区域过小，无法进行滚动截图"));
+            }
+            crate::capture::resolve_target(RecordMode::Region, Some(monitor_id.as_str()), None, Some(region))
+                .map_err(|error| AppError::msg(format!("原始截图区域已不可用：{error}")))?;
+            LongShotRequest {
+                target: Some("region".into()),
+                window_id: None,
+                monitor_id: Some(monitor_id),
+                region: Some(region),
+                mode: Some(mode.to_string()),
+            }
+        }
+        _ => return Err(AppError::msg("当前截图类型不支持滚动截图")),
+    };
+    // Host the long-capture mask/preview/confirm pill inside the same editor
+    // window so the transition happens in place without any window swap.
+    start_long_shot_inner(app, req, true)
+}
+
 pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
+    start_long_shot_inner(app, req, false)
+}
+
+fn start_long_shot_inner(app: &AppHandle, req: LongShotRequest, from_editor: bool) -> AppResult<()> {
     let state = app.state::<AppState>();
     if state.long_shot.lock().is_some() {
         return Err(AppError::msg("当前已有滚动长截图任务进行中"));
@@ -770,7 +842,7 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
     thread::Builder::new()
         .name("aurorec-longshot".into())
         .spawn(move || {
-            let result = run_long_worker(&app_clone, resolved, anchor, manual, rx, stop, cancel);
+            let result = run_long_worker(&app_clone, resolved, anchor, manual, rx, stop, cancel, from_editor);
             if let Some(state) = app_clone.try_state::<AppState>() {
                 *state.long_shot.lock() = None;
             }
@@ -784,10 +856,17 @@ pub fn start_long_shot(app: &AppHandle, req: LongShotRequest) -> AppResult<()> {
                 Ok(None) => {
                     windowing::cleanup_long_capture_windows(&app_clone);
                     windowing::restore_main_after_screenshot(&app_clone);
+                    if from_editor {
+                        // Cancelled: return to the normal screenshot editor in place.
+                        emit(&app_clone, EVENT_IMMERSIVE_OPEN, ());
+                    }
                 }
                 Err(error) => {
                     windowing::cleanup_long_capture_windows(&app_clone);
                     windowing::restore_main_after_screenshot(&app_clone);
+                    if from_editor {
+                        emit(&app_clone, EVENT_IMMERSIVE_OPEN, ());
+                    }
                     emit(
                         &app_clone,
                         EVENT_ERROR,
@@ -808,6 +887,7 @@ fn run_long_worker(
     rx: Receiver<LongAction>,
     stop: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
+    from_editor: bool,
 ) -> AppResult<Option<ScreenshotView>> {
     let region_mask = match &resolved.target {
         CaptureTarget::Region { monitor_id, region } => Some((monitor_id.clone(), *region)),
@@ -831,30 +911,86 @@ fn run_long_worker(
             target
         }
     };
-    let mut selector_hosts_mask = false;
-    if let Some((monitor_id, region)) = &region_mask {
-        if let Some(state) = app.try_state::<AppState>() {
-            state.long_mask_ready.store(false, Ordering::Relaxed);
-            *state.long_preview.lock() = None;
+    // ---- Choose where the mask / preview / confirm pill are rendered --------
+    // When started from the screenshot editor, host the whole long-capture UI
+    // inside that same fullscreen editor/picker window (in-place morph, zero
+    // window swap). Otherwise use the region-selector host or standalone
+    // overlay windows.
+    let editor_host_label: Option<&'static str> = if from_editor {
+        let picker_has_window = app.get_webview_window(windowing::SCREENSHOT_PICKER_LABEL).is_some()
+            && app
+                .try_state::<AppState>()
+                .map(|state| state.screenshot_picker.lock().is_some())
+                .unwrap_or(false);
+        if picker_has_window {
+            Some(windowing::SCREENSHOT_PICKER_LABEL)
+        } else if app.get_webview_window(windowing::IMMERSIVE_LABEL).is_some() {
+            Some(windowing::IMMERSIVE_LABEL)
+        } else {
+            None
         }
-        selector_hosts_mask = windowing::show_long_mask_in_selector(app, monitor_id, *region);
-        if !selector_hosts_mask {
-            if let Err(error) = windowing::open_long_mask(app, monitor_id, *region) {
-                tracing::warn!("failed to open long screenshot mask: {error}");
+    } else {
+        None
+    };
+    let mut editor_hosts_mask = false;
+    let mut selector_hosts_mask = false;
+    let mut pill_guard: Option<windowing::HostedPillGuard> = None;
+    let mut preview_active = region_mask.is_some();
+    if let Some(label) = editor_host_label {
+        // Resolve the mask region: original custom region, or the target
+        // window's on-screen bounds for window captures.
+        let host_region = match &resolved.target {
+            CaptureTarget::Region { monitor_id, region } => platform::find_monitor(Some(monitor_id))
+                .map(|monitor| (monitor, *region)),
+            CaptureTarget::Window { hwnd } => platform::window_frame(*hwnd).and_then(|(x, y, w, h)| {
+                let rect = RegionRect { x, y, width: w, height: h };
+                let cx = x + w as i32 / 2;
+                let cy = y + h as i32 / 2;
+                let monitors = platform::enumerate_monitors();
+                let monitor = monitors
+                    .iter()
+                    .find(|m| cx >= m.x && cy >= m.y && cx < m.x + m.width as i32 && cy < m.y + m.height as i32)
+                    .cloned()
+                    .or_else(|| platform::find_monitor(None))?;
+                Some((monitor, rect))
+            }),
+            _ => None,
+        };
+        if let Some((monitor, region)) = host_region {
+            if windowing::host_long_mask_in_window(app, label, &monitor, region) {
+                editor_hosts_mask = true;
+                preview_active = true;
+                pill_guard = Some(windowing::start_hosted_pill_watcher(app, label));
+                crate::core::event_manager::emit(app, "screenshot://long-preview-open", ());
             }
-            windowing::open_long_preview(app, Some(monitor_id), Some(*region));
         }
     }
-    let preview_active = region_mask.is_some();
+    if !editor_hosts_mask {
+        if let Some((monitor_id, region)) = &region_mask {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.long_mask_ready.store(false, Ordering::Relaxed);
+                *state.long_preview.lock() = None;
+            }
+            selector_hosts_mask = windowing::show_long_mask_in_selector(app, monitor_id, *region);
+            if selector_hosts_mask {
+                pill_guard = Some(windowing::start_hosted_pill_watcher(app, windowing::REGION_SELECTOR_LABEL));
+                crate::core::event_manager::emit(app, "screenshot://long-preview-open", ());
+            } else {
+                if let Err(error) = windowing::open_long_mask(app, monitor_id, *region) {
+                    tracing::warn!("failed to open long screenshot mask: {error}");
+                }
+                windowing::open_long_preview(app, Some(monitor_id), Some(*region));
+            }
+        }
+    }
+    let hosted_mask = editor_hosts_mask || selector_hosts_mask;
     let editor_rect = editor_capture_rect(&resolved);
-    if !selector_hosts_mask {
+    if !hosted_mask {
         windowing::show_shot_overlay(app);
     }
     if preview_active {
-        // For region long capture the mask is rendered in place inside the
-        // already-visible selector window; wait briefly for that DOM swap to be
-        // painted. For the standalone mask-window fallback, keep the selector
-        // underneath until the mask confirms paint, then dismiss the selector.
+        // Wait briefly for the hosted mask DOM swap / standalone mask window to
+        // paint before capturing the first frame.
         let wait_start = Instant::now();
         while wait_start.elapsed() < Duration::from_millis(700) {
             let ready = app
@@ -865,7 +1001,7 @@ fn run_long_worker(
                 break;
             }
             if cancel.load(Ordering::Relaxed) {
-                if !selector_hosts_mask {
+                if !hosted_mask {
                     windowing::dismiss_region_selector(app);
                 }
                 return Ok(None);
@@ -873,10 +1009,11 @@ fn run_long_worker(
             thread::sleep(Duration::from_millis(8));
         }
         thread::sleep(Duration::from_millis(16));
-        if !selector_hosts_mask {
+        if !hosted_mask {
             windowing::dismiss_region_selector(app);
         }
     }
+    let _keep_pill_guard = pill_guard;
     thread::sleep(Duration::from_millis(15));
     // Overlay windows may briefly steal focus; return focus to the stored target
     // window so mouse-wheel scrolling reaches the app underneath.
@@ -1011,7 +1148,7 @@ fn run_long_worker(
                         if acc_height + shift as u32 > max_height {
                             emit_overlay(
                                 app,
-                                overlay_long(manual, step, acc_height, "ready", Some("已达到最大长图高度，请点击完成"), false),
+                                overlay_long(manual, step, acc_height, "ready", Some("已达到最大长图高度，请点击确定"), false),
                             );
                             continue;
                         }

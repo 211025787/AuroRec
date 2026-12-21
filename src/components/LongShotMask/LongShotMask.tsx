@@ -76,7 +76,7 @@ export function LongShotMask({ initialCtx = null, hosted = false }: { initialCtx
   previewTop = Math.min(Math.max(previewTop, 8), Math.max(8, viewport.height - previewHeight - 8));
 
   return (
-    <div className="long-mask-root">
+    <div className={`long-mask-root ${hosted ? "hosted" : ""}`}>
       <div className="long-mask-dim" style={{ left: 0, top: 0, width: viewport.width, height: top }} />
       <div
         className="long-mask-dim"

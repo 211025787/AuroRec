@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
+  ChevronsDown,
   Circle,
   ClipboardCopy,
   Download,
@@ -16,7 +17,7 @@ import {
   Type,
   Undo2,
 } from "lucide-react";
-import type { ImmersiveContext } from "../../types";
+import type { ImmersiveContext, LongMaskContext } from "../../types";
 import { EVENTS } from "../../services/events";
 import {
   closeImmersiveEditor,
@@ -24,7 +25,9 @@ import {
   getImmersiveState,
   markImmersiveReady,
   saveScreenshotEdit,
+  startLongFromEditor,
 } from "../../services/screenshot";
+import { LongShotMask } from "../../components/LongShotMask/LongShotMask";
 import { errorText } from "../../utils/errors";
 
 type Tool = "rect" | "ellipse" | "arrow" | "pen" | "text" | "mosaic" | "pan";
@@ -276,6 +279,8 @@ export function ImmersiveEditor({
   const [copying, setCopying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [toolbarSize, setToolbarSize] = useState({ width: 720, height: 46 });
+  const [scrollLaunch, setScrollLaunch] = useState<"auto" | "manual" | null>(null);
+  const [longMask, setLongMask] = useState<LongMaskContext | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -285,6 +290,7 @@ export function ImmersiveEditor({
   const redoRef = useRef<Shape[]>([]);
   const textEditRef = useRef<TextEditState | null>(null);
   const busyRef = useRef(false);
+  const launchingRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const viewRef = useRef<{
     view: ContentView;
@@ -303,7 +309,7 @@ export function ImmersiveEditor({
     pointerId: number;
   } | null>(null);
   const spaceHeldRef = useRef(false);
-  busyRef.current = saving || copying;
+  busyRef.current = saving || copying || scrollLaunch !== null;
 
   const applyShapes = useCallback((next: Shape[]) => {
     shapesRef.current = next;
@@ -338,11 +344,16 @@ export function ImmersiveEditor({
   useEffect(() => {
     void loadState();
     const openPending = listen(EVENTS.screenshotImmersiveOpen, () => {
+      setLongMask(null);
       void loadState();
     });
     const resetPending = listen(EVENTS.screenshotImmersiveReset, () => {
+      setLongMask(null);
       setContext(null);
       setImage(null);
+    });
+    const longMaskPending = listen<LongMaskContext>(EVENTS.screenshotLongMask, (event) => {
+      setLongMask(event.payload);
     });
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("resize", onResize);
@@ -350,6 +361,7 @@ export function ImmersiveEditor({
       window.removeEventListener("resize", onResize);
       void openPending.then((unlisten) => unlisten());
       void resetPending.then((unlisten) => unlisten());
+      void longMaskPending.then((unlisten) => unlisten());
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     };
   }, [loadState]);
@@ -372,6 +384,9 @@ export function ImmersiveEditor({
     setTextSize(DEFAULT_TEXT_SIZE);
     setTextFont(DEFAULT_FONT);
     dragRef.current = null;
+    launchingRef.current = false;
+    setScrollLaunch(null);
+    setLongMask(null);
   }, [recordId, imageData, applyShapes, applyRedo, setTextState]);
 
   useEffect(() => {
@@ -610,6 +625,10 @@ export function ImmersiveEditor({
       window.removeEventListener("blur", onBlur);
     };
   }, [applyShapes, applyRedo]);
+
+  if (longMask) {
+    return <LongShotMask initialCtx={longMask} hosted />;
+  }
 
   if (!context) {
     return <div className="immersive-root" />;
@@ -1046,6 +1065,30 @@ export function ImmersiveEditor({
     }
   };
 
+  const scrollTarget =
+    context?.targetKind === "window" || context?.targetKind === "region" ? context.targetKind : null;
+
+  const handleEnterScroll = async (mode: "auto" | "manual") => {
+    if (!context || !scrollTarget || busyRef.current || launchingRef.current) return;
+    launchingRef.current = true;
+    if (textEditRef.current) commitTextEdit();
+    setFontMenuOpen(false);
+    setScrollLaunch(mode);
+    try {
+      // Let the annotation toolbar / side buttons retract smoothly; the long
+      // capture overlay (live preview + top confirm pill) then animates in on
+      // top of the editor before the editor is dismissed.
+      await new Promise((resolve) => window.setTimeout(resolve, 230));
+      await startLongFromEditor(mode);
+    } catch (error) {
+      launchingRef.current = false;
+      setScrollLaunch(null);
+      showNotice(errorText(error));
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = window.setTimeout(() => setNotice(null), 2200);
+    }
+  };
+
   const activeFontSize = textEdit?.fontSize ?? textSize;
   const activeFontFamily = textEdit?.fontFamily ?? textFont;
   const activeFontLabel = FONTS.find((item) => item.value === activeFontFamily)?.label ?? "默认";
@@ -1080,12 +1123,21 @@ export function ImmersiveEditor({
       );
   }
 
+  const scrollW = 100;
+  const scrollH = 96;
+  let scrollLeft = frameRect.x + frameRect.w + gap;
+  if (scrollLeft + scrollW > viewport.width - 8) {
+    scrollLeft = Math.max(8, viewport.width - scrollW - 8);
+  }
+  let scrollTop = frameRect.y + frameRect.h / 2 - scrollH / 2;
+  scrollTop = Math.min(Math.max(scrollTop, 8), Math.max(8, viewport.height - scrollH - 8));
+
   const badgeInside = frameRect.y < 30;
   const busy = saving || copying;
 
   return (
     <div
-      className={`immersive-root ${tool === "pan" || spaceHeld ? "pan-ready" : ""} ${panning ? "panning" : ""}`}
+      className={`immersive-root ${tool === "pan" || spaceHeld ? "pan-ready" : ""} ${panning ? "panning" : ""} ${scrollLaunch ? "scroll-launching" : ""}`}
       onPointerDown={onRootPointerDown}
       onPointerMove={(event) => {
         if (panDragRef.current) {
@@ -1323,6 +1375,39 @@ export function ImmersiveEditor({
           </button>
         </div>
       </div>
+
+      {scrollTarget ? (
+        <div
+          className="immersive-scroll-actions"
+          style={{ left: scrollLeft, top: scrollTop }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          <button
+            type="button"
+            className="immersive-scroll-btn"
+            disabled={busy || scrollLaunch !== null}
+            title="收起标注栏并自动滚动截取长图"
+            onClick={() => void handleEnterScroll("auto")}
+          >
+            <ChevronsDown size={16} strokeWidth={2} />
+            自动滚动
+          </button>
+          <button
+            type="button"
+            className="immersive-scroll-btn"
+            disabled={busy || scrollLaunch !== null}
+            title="收起标注栏并手动滚动截取长图"
+            onClick={() => void handleEnterScroll("manual")}
+          >
+            <Hand size={16} strokeWidth={1.9} />
+            手动滚动
+          </button>
+        </div>
+      ) : null}
 
       {notice ? <div className="immersive-notice">{notice}</div> : null}
     </div>

@@ -287,4 +287,6 @@ export interface ImmersiveContext {
   monitorHeight: number;
   scaleFactor: number;
   rect: RegionRect | null;
+  targetKind?: "window" | "region" | "monitor" | null;
+  windowId?: number | null;
 }

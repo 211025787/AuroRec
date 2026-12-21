@@ -1,68 +1,85 @@
 # AuroRec 曜录
 
-轻量、优雅、纯本地运行的 Windows 桌面录屏工具（Tauri 2 + React + TypeScript + Rust）。支持全屏 / 窗口 / 自定义区域录制、系统声音与麦克风混合、硬件加速 H.264/AAC 编码输出 MP4、悬浮控制栏、全局快捷键与录制记录管理（预览、重命名、删除、打开文件夹/播放）。
+<p>
+  <img src="docs/images/icon.png" width="56" align="left" alt="AuroRec 图标" />
+  <strong>轻量、纯本地运行的 Windows 录屏与截图工具</strong><br/>
+  Tauri 2 · React · Rust · Windows Graphics Capture · Media Foundation
+</p>
+<br clear="left" />
 
-## 功能概览
+![AuroRec 主界面](docs/images/recorder.webp)
 
-- **三种录制范围**：全屏（显示器）、应用窗口（带图标、应用名与搜索的可分组选择器）、自定义区域（全屏框选，可用方向键微调、比例预设、宽高输入）。
-  - 应用窗口选择器会读取应用图标与版本描述名称，按应用分组；同一应用的多个窗口会全部展开列出，支持关键字搜索；最小化窗口及“设置”等 UWP 应用也会被正确识别，选中最小化窗口时会自动恢复窗口并显示呼吸边框。
-- **窗口呼吸边框**：在录制页选中目标应用窗口后，立即在该窗口外围实时绘制跟随位置/尺寸的呼吸高亮边框（`WDA_EXCLUDEFROMCAPTURE`，不进入录像），切换录制范围或开始录制时自动移除。
-- **鼠标特效**：可选“显示鼠标指针”“鼠标轨迹”（渐隐拖尾 + 柔和光晕）“点击效果”（点击波纹），均按输出分辨率与屏幕缩放映射坐标。
-- **音频**：系统回环 + 麦克风混音，实时电平表、软限幅、48kHz 立体声 AAC。
-- **视频**：Windows Graphics Capture + Media Foundation 硬件编码（不可用时自动回退软件编码），支持 24/30/60/120 FPS、720P/1080P/1440P/4K 分辨率（保持源宽高比并自动取偶）、画质设置；若显卡编码器不支持某个分辨率+帧率组合（例如 4K@120），会自动按 120→60→30 降档重试并在界面提示。
-- **控制体验**：录制时主窗口自动最小化，右下角出现紧凑的悬浮控制栏（录制计时、暂停/恢复、停止）；控制栏和区域选择层通过 `WDA_EXCLUDEFROMCAPTURE` 排除在录制画面之外。悬浮栏使用纯透明窗体与无外阴影/无模糊的胶囊样式，避免在周围出现方形淡框。
-- **全局快捷键**：开始/停止录制 `Ctrl+Shift+R`、暂停/恢复 `Ctrl+Shift+P`、显示主窗口 `Ctrl+Shift+Alt+W`，以及截图相关快捷键；可在设置页修改，冲突/被占用会明确提示，录入期间会临时释放自身热键。
-- **记录库**：SQLite 保存记录，自动生成首帧缩略图；录制记录页支持快速预览、重命名、删除与打开文件夹/播放。
-- **截图中心**：
-  - 普通截图：整屏（多显示器/DPI/可选鼠标指针）、应用窗口（复用图标分组选择器）、自定义区域（选区比例 自由/16:9/4:3/1:1/3:2、缩放手柄、移动、Enter/双击确认、Esc 取消）、延时 立即/3/5/10 秒（悬浮倒计时不入镜）。
-  - 截图编辑器：矩形、椭圆、箭头、画笔、文字、马赛克；颜色与线宽；撤销/重做；保存覆盖、另存副本或右上角「复制」直接复制到系统剪贴板（Ctrl+Z / Ctrl+Shift+Z）。文字输入为透明背景、画布实时预览，点击空白提交、再次点击已有文字或双击文字可继续编辑，并可在编辑中实时调整字体（默认/微软雅黑/宋体/黑体/楷体/Segoe UI/Arial/Times New Roman/Consolas）与字号；编辑器顶部标题栏支持拖动移动窗口，并内置最小化、最大化/还原、全屏窗口控制；支持 Ctrl + 鼠标滚轮缩放画布（25%–800%，工具栏同时提供缩小/适应/放大与比例显示）。
-  - 滚动长截图：支持目标窗口或自定义区域；可选择自动滚动拼接或手动辅助滚动拼接（自定义区域默认手动辅助：框选后在区域内直接滚动鼠标滚轮即可自动检测重叠并实时拼接，完成后按 Enter 或点击悬浮条「确定」进入编辑器），模板匹配识别重叠区并去重，支持最大高度/最大步数保护。
-  - 截图记录：缩略图、名称、时间、分辨率、大小、类型（截图/长图）；支持编辑、定位文件、删除；保存到 `图片\AuroRec\Screenshots`（普通）与 `图片\AuroRec\LongScreenshots`（长图）。
-  - 智能截图选择器：`Ctrl+Shift+A` / `Ctrl+Shift+S` 触发全屏交互选择器——鼠标悬停应用窗口即自动高亮该窗口，静止悬停超过 0.5 秒会自动把该窗口置顶方便查看内容，左键单击也会先将窗口置于顶层再截取；移动到桌面空白处默认选中整个屏幕，左键单击全屏截图；按住左键拖动框选自定义区域，松开鼠标立即通过 GDI 快速截取并直接进入编辑器（截图完成后直接进入沉浸式全屏编辑：冻结的截图按原位置显示在屏幕上，周围桌面淡黑遮罩，选区带蓝色边框/手柄/尺寸标识，底部悬浮白色标注工具栏（矩形、椭圆、箭头、画笔、文字与字体字号、马赛克、颜色/线宽、撤销重做、复制、保存、完成）；工具栏紧贴图片边缘显示；支持以鼠标位置为中心的 Ctrl+滚轮缩放，缩放与拖动时编辑框（窗口）的位置和大小保持不变，仅框内图片被缩放/拖动（手型工具、空格+拖动、鼠标中键均可平移）；长截图按屏幕原始像素比例显示与输出；编辑时鼠标右键可直接取消退出；关闭编辑器后返回主窗口）；鼠标右键取消（Esc 不再取消）。
-  - 滚动长截图：`Ctrl+Shift+L` 或页面「框选区域」直接进入区域选择，框选松开后立即开始采集；选区外显示淡黑遮罩、选区内保持正常画面（遮罩鼠标穿透），在选区内向下滚动鼠标滚轮即高频逐帧自动识别重叠并精确拼接，避免重复与漏截；按 Enter 或悬浮条「确定」立即进入编辑器（截图数据随事件直传编辑器，无需二次读盘加载）；采集过程中在选区右侧紧邻位置显示实时预览面板，随滚轮拼接同步更新当前长图效果，且区域长截图使用快速 GDI 逐帧采集，框选松开即可几乎无延迟开始截取。
-  - 全局快捷键：智能截图 `Ctrl+Shift+A`（及 `Ctrl+Shift+S`）、滚动长截图 `Ctrl+Shift+L`（均可在设置中修改并检测冲突；显示主窗口默认调整为 `Ctrl+Shift+Alt+W`）。
-- **外观**：浅色 / 深色 / 跟随系统三套主题；深色模式独立配色；无边框自绘标题栏。
-- **托盘与退出**：关闭主窗口默认收起托盘继续待命，录制中关闭主窗口会被拦截；退出时如正在录制会二次确认。
+## 功能特性
 
-## 运行
+**录屏**
+- 支持全屏、应用窗口（图标分组、搜索、选中窗口呼吸边框）与自定义区域录制
+- Windows Graphics Capture + Media Foundation 硬件 H.264 / AAC 编码输出 MP4，支持 24/30/60/120 FPS、720P–4K 与画质档位；编码器不支持时自动降档提示
+- 系统声音回环与麦克风混音、实时电平；可选鼠标指针、鼠标轨迹与点击波纹
+- 录制时主窗口自动最小化，右下角原生悬浮控制栏支持计时、暂停/继续、停止，且不会进入录像画面
+- 录制记录页支持缩略图预览、重命名、删除、打开文件/文件夹
 
-推荐直接运行已构建的可执行文件：
+**截图**
+- 普通截图：整屏（多显示器/DPI/可选指针）、应用窗口、自定义区域；支持延时截图与比例选区
+- 智能截图选择器：悬停高亮窗口、拖动框选区域，一步进入编辑
+- 编辑页右侧「自动滚动 / 手动滚动」：普通截取的窗口或自定义区域可收起工具栏直接进入滚动长截图，点击「确定」进入长图编辑
+- 标注编辑器：矩形、椭圆、箭头、画笔、文字、马赛克；颜色/线宽、字体字号、撤销重做、缩放平移、复制到剪贴板、覆盖保存或另存
+- 滚动长截图：窗口或区域自动/手动滚动拼接，实时预览，模板匹配去重
+- 截图记录：缩略图、时间、分辨率、大小与类型管理
 
-```
-release\AuroRec.exe
-```
+**体验**
+- 全局快捷键可自定义并检测冲突；关闭主窗口默认驻留系统托盘；退出前拦截正在进行的录制
+- 浅色 / 深色 / 跟随系统主题
+- 纯本地运行，无需登录与联网；SQLite 保存记录，默认输出到 `视频\AuroRec` 与 `图片\AuroRec`
 
-运行需要系统已安装 **Microsoft Edge WebView2 Runtime**（Windows 11 默认自带）。`release\` 目录下的 `WebView2Loader.dll` 需与 `AuroRec.exe` 放在同一目录。
+## 界面预览
 
-默认录制输出到 `视频\AuroRec`，设置与数据库位于 `%APPDATA%\com.aurorec.app`。
+| 截图中心 | 设置与快捷键 |
+| --- | --- |
+| ![截图中心](docs/images/screenshot.webp) | ![设置](docs/images/settings.webp) |
+
+## 快速开始
+
+1. 运行 `release\AuroRec.exe`（`WebView2Loader.dll` 需与程序位于同一目录）。
+2. 系统需要安装 **Microsoft Edge WebView2 Runtime**（Windows 11 默认自带，Windows 10 可从微软官网获取）。
+3. 配置与数据库位于 `%APPDATA%\com.aurorec.app`。
+
+### 默认快捷键
+
+| 功能 | 快捷键 |
+| --- | --- |
+| 开始 / 停止录制 | `Ctrl + Shift + R` |
+| 暂停 / 恢复录制 | `Ctrl + Shift + P` |
+| 显示主窗口 | `Ctrl + Shift + Alt + W` |
+| 智能截图 | `Ctrl + Shift + A` / `Ctrl + Shift + S` |
+| 滚动长截图 | `Ctrl + Shift + L` |
+
+以上快捷键均可在「设置」中修改。
 
 ## 从源码构建
 
-前置要求：Node.js 18+、Rust（本机使用 `stable-x86_64-pc-windows-gnu` 工具链）、MinGW-w64 / clang 工具链（用于链接与资源编译）。
+前置要求：Node.js 18+、Rust、MinGW-w64 / clang 工具链（Windows）。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 
-脚本会依次构建前端、编译 Rust release 版本，并把 `AuroRec.exe` 与必要的 `WebView2Loader.dll` 复制到 `release\`。
-
-> 本机备注：MSYS2 的 GCC `cc1.exe` 异常导致 GNU windres 无法默认调用 `gcc -E`，因此 `scripts\windres_shim.c` 生成的 `.tools\windres.exe` 会以 clang 预处理并转发给真正的 GNU windres。自定义清单 `src-tauri\windows-app-manifest.xml` 声明了 Common-Controls v6（原生文件夹选择框需要 `TaskDialogIndirect`）以及 PerMonitorV2 DPI 感知。
-
-## 测试
+脚本会依次构建前端、编译 Rust release 并复制 `AuroRec.exe` 与 `WebView2Loader.dll` 到 `release\`。
 
 ```bash
+# 单元测试
 cargo test --manifest-path src-tauri/Cargo.toml --lib
-# Media Foundation 编码冒烟测试（实际输出 MP4）：
+
+# 编码冒烟测试（实际输出 MP4）
 cargo test --manifest-path src-tauri/Cargo.toml --lib encodes_short_mp4 -- --ignored
 ```
 
 ## 目录结构
 
-- `src/` — React + TypeScript 前端（页面、组件、状态管理、样式）
-- `src-tauri/src/capture/` — 屏幕采集后端与帧处理器（Windows Graphics Capture）
+- `src/` — React + TypeScript 前端（页面、组件、状态与样式）
+- `src-tauri/src/capture/` — 屏幕采集与帧处理（Windows Graphics Capture）
 - `src-tauri/src/audio/` — WASAPI 系统回环/麦克风采集、混音与重采样
-- `src-tauri/src/media/` — Media Foundation 编码、同步与音视频封装
-- `src-tauri/src/core/` — 录制状态机、录制管理器、窗口/悬浮栏/区域选择管理
+- `src-tauri/src/media/` — Media Foundation 编码与音视频同步
+- `src-tauri/src/core/` — 录制状态机、窗口/悬浮栏/区域选择管理
 - `src-tauri/src/storage/` — SQLite 数据库、文件管理与缩略图
-- `src-tauri/src/platform/` — Win32 平台辅助（窗口枚举、显示器信息、窗口排除捕获等）
-- `scripts/` — 图标生成与构建脚本
+- `src-tauri/src/platform/` — Win32 平台辅助（窗口枚举、DPI、捕获排除等）
+- `scripts/` — 构建与图标脚本

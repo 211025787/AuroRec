@@ -97,7 +97,7 @@ export function ShotOverlay() {
             onClick={() => void trigger("finish")}
           >
             <Check size={13} />
-            {manual ? "确定" : "完成"}
+            确定
           </button>
           {manual ? (
             <button type="button" className="shot-overlay-btn icon" disabled={busy} onClick={() => void trigger("cancel")}>

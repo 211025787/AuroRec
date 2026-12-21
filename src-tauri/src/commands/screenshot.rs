@@ -245,7 +245,9 @@ pub fn mark_immersive_ready(app: AppHandle) -> AppResult<()> {
         ctx.as_ref().map(|c| c.host_picker).unwrap_or(false)
     };
     if host_picker {
-        // The picker window itself hosts the editor; nothing to dismiss.
+        // The picker window itself hosts the editor; only clear long-capture
+        // transient state (never dismiss the picker window itself).
+        windowing::cleanup_long_capture_windows(&app);
         return Ok(());
     }
     std::thread::sleep(std::time::Duration::from_millis(60));
@@ -373,6 +375,11 @@ pub async fn copy_screenshot_image(png_base64: String) -> AppResult<()> {
 #[tauri::command]
 pub fn start_long_screenshot(app: AppHandle, req: LongShotRequest) -> AppResult<()> {
     screenshot::start_long_shot(&app, req)
+}
+
+#[tauri::command]
+pub fn start_long_from_editor(app: AppHandle, mode: String) -> AppResult<()> {
+    screenshot::start_long_from_editor(&app, mode.trim())
 }
 
 #[tauri::command]

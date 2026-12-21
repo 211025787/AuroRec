@@ -2,6 +2,7 @@
 //! region selection overlay.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -63,14 +64,11 @@ pub fn set_restore_main_after_screenshot(app: &AppHandle, restore: bool) {
 }
 
 /// Show the main window only if it was already open before the screenshot.
-pub fn restore_main_after_screenshot(app: &AppHandle) {
-    let restore = app
-        .try_state::<AppState>()
-        .map(|state| state.restore_main_after_screenshot.load(Ordering::Relaxed))
-        .unwrap_or(false);
-    if restore {
-        show_main_window(app);
-    }
+pub fn restore_main_after_screenshot(_app: &AppHandle) {
+    // Screenshot editing no longer re-opens the main window automatically.
+    // The main window stays hidden until the user opens it from the tray or
+    // the "show main window" hotkey, avoiding unwanted window pops after
+    // completing a screenshot / long screenshot.
 }
 
 
@@ -107,18 +105,12 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// Destroy the main window and all idle auxiliary WebView windows when the app
-/// is sent to the system tray, releasing WebView2 memory while running in the
-/// background. The main window is recreated lazily when shown again.
+/// Send the main window to the system tray (kept alive hidden so restoring it
+/// is instant and reliable without recreating the WebView).
 pub fn close_main_to_tray(app: &AppHandle) {
-    let busy = app
-        .try_state::<AppState>()
-        .map(|state| state.manager.is_busy())
-        .unwrap_or(false);
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.destroy();
+        let _ = window.hide();
     }
-    destroy_auxiliary_windows(app, busy);
 }
 
 /// Destroy auxiliary WebView windows to free memory. While recording, the
@@ -153,10 +145,10 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
 }
 
 pub fn hide_main_window(app: &AppHandle) {
-    // Destroy the main window WebView while capturing to keep peak memory low;
-    // it is recreated lazily if it was open before the capture.
+    // Hide (not destroy) the main window while capturing. The main window is
+    // not auto-restored after editing; the user can reopen it from the tray.
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.destroy();
+        let _ = window.hide();
     }
 }
 
@@ -492,6 +484,85 @@ pub fn show_long_mask_in_selector(app: &AppHandle, monitor_id: &str, region: Reg
     let _ = selector.set_ignore_cursor_events(true);
     set_long_mask_context(app, &monitor, region);
     true
+}
+
+/// Host the long-screenshot mask inside an already-visible fullscreen window
+/// (the screenshot editor or smart picker) so the editor morphs into the
+/// scroll-capture overlay in place with no window swap or flash.
+pub fn host_long_mask_in_window(
+    app: &AppHandle,
+    window_label: &str,
+    monitor: &platform::MonitorInfo,
+    region: RegionRect,
+) -> bool {
+    let Some(window) = app.get_webview_window(window_label) else {
+        return false;
+    };
+    let _ = window.set_ignore_cursor_events(true);
+    if let Some(state) = app.try_state::<AppState>() {
+        state.long_mask_ready.store(false, Ordering::Relaxed);
+        *state.long_preview.lock() = None;
+    }
+    set_long_mask_context(app, monitor, region);
+    true
+}
+
+/// Keeps a hosted long-capture window click-through except while the pointer is
+/// over the top confirm pill, so its buttons stay clickable while the rest of
+/// the overlay lets wheel / mouse input reach the app underneath.
+pub struct HostedPillGuard {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+    app: AppHandle,
+    label: String,
+}
+
+impl Drop for HostedPillGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        if let Some(window) = self.app.get_webview_window(&self.label) {
+            let _ = window.set_ignore_cursor_events(false);
+        }
+    }
+}
+
+pub fn start_hosted_pill_watcher(app: &AppHandle, window_label: &'static str) -> HostedPillGuard {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_for_thread = stop.clone();
+    let app_for_thread = app.clone();
+    let label_owned = window_label.to_string();
+    let handle = std::thread::Builder::new()
+        .name("aurorec-pill-input".into())
+        .spawn(move || {
+            let mut last_inside = false;
+            while !stop_for_thread.load(Ordering::Relaxed) {
+                let Some(window) = app_for_thread.get_webview_window(&label_owned) else {
+                    break;
+                };
+                let inside = (|| -> Option<bool> {
+                    let hwnd = window.hwnd().ok()?;
+                    let (wx, wy, ww, wh) = platform::window_outer_rect(hwnd.0 as isize as i64)?;
+                    let scale = platform::find_monitor(None).map(|m| m.scale_factor).unwrap_or(1.0).max(0.5);
+                    let (cx, cy) = platform::cursor_position()?;
+                    let center_x = wx as f64 + ww as f64 / 2.0;
+                    let pill_top = wy as f64 + 6.0 * scale;
+                    let half_w = 330.0 * scale;
+                    let height = 86.0 * scale;
+                    Some((cx as f64) >= center_x - half_w && (cx as f64) <= center_x + half_w && (cy as f64) >= pill_top && (cy as f64) <= pill_top + height)
+                })()
+                .unwrap_or(false);
+                if inside != last_inside {
+                    last_inside = inside;
+                    let _ = window.set_ignore_cursor_events(!inside);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+        })
+        .ok();
+    HostedPillGuard { stop, handle, app: app.clone(), label: window_label.to_string() }
 }
 
 pub fn open_long_mask(app: &AppHandle, monitor_id: &str, region: RegionRect) -> AppResult<()> {

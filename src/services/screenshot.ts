@@ -45,6 +45,9 @@ export const copyScreenshotImage = (pngBase64: string) =>
 export const startLongScreenshot = (req: LongShotRequest) =>
   invoke<void>("start_long_screenshot", { req });
 
+export const startLongFromEditor = (mode: "auto" | "manual") =>
+  invoke<void>("start_long_from_editor", { mode });
+
 export const longScreenshotAction = (action: "next" | "finish" | "cancel") =>
   invoke<void>("long_screenshot_action", { action });
 

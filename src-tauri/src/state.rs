@@ -109,6 +109,10 @@ pub struct ImmersiveContext {
     pub monitor_height: u32,
     pub scale_factor: f64,
     pub rect: Option<RegionRect>,
+    /// Original capture target kind: "window" | "region" | "monitor".
+    pub target_kind: Option<String>,
+    /// Original captured window handle (only when target_kind == "window").
+    pub window_id: Option<i64>,
     #[serde(skip)]
     pub host_picker: bool,
 }

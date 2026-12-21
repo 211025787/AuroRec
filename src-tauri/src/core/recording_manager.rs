@@ -204,7 +204,7 @@ impl RecordingManager {
         if minimize_on_record {
             // Destroy the main window WebView instead of merely hiding it to
             // keep recording memory low; it is recreated when recording ends.
-            windowing::close_main_to_tray(app);
+            windowing::minimize_main_window(app);
             thread::sleep(Duration::from_millis(220));
         }
 
