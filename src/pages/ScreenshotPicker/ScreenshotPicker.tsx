@@ -11,6 +11,7 @@ import {
   raisePickerWindow,
 } from "../../services/screenshot";
 import { ImmersiveEditor } from "../ImmersiveEditor/ImmersiveEditor";
+import { TooltipLayer } from "../../components/TooltipLayer/TooltipLayer";
 import { errorText } from "../../utils/errors";
 import { EVENTS } from "../../services/events";
 
@@ -523,6 +524,7 @@ export function ScreenshotPicker() {
         if (!busy) cancelPicker();
       }}
     >
+      <TooltipLayer />
       {selectionCss.w > 0 && selectionCss.h > 0 ? (
         <>
           <div

@@ -32,7 +32,7 @@ export function Modal({ open, onClose, title, children, wide = false }: ModalPro
         {title ? (
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
             <h3 className="modal-title">{title}</h3>
-            <button type="button" className="icon-button" style={{ width: 26, height: 26, marginTop: -2, marginRight: -4 }} onClick={onClose} aria-label="关闭">
+            <button type="button" className="icon-button" style={{ width: 26, height: 26, marginTop: -2, marginRight: -4 }} title="关闭" onClick={onClose} aria-label="关闭">
               <X size={15} />
             </button>
           </div>

@@ -8,8 +8,6 @@ import {
   Eye,
   FolderOpen,
   ImageDown,
-  Maximize2,
-  Minimize2,
   Monitor,
   MousePointer2,
   Pencil,
@@ -32,7 +30,6 @@ import {
   getScreenshotImage,
   openLongRegionSelector,
   openScreenshotRegionSelector,
-  setScreenshotViewerScreen,
   startLongScreenshot,
   takeScreenshot,
 } from "../../services/screenshot";
@@ -72,26 +69,6 @@ function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function waitForViewportStable(): Promise<void> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timer = 0;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener("resize", onResize);
-      window.clearTimeout(timer);
-      resolve();
-    };
-    const onResize = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(finish, 60);
-    };
-    window.addEventListener("resize", onResize);
-    timer = window.setTimeout(finish, 380);
-  });
 }
 
 function defaultViewerRect(): { x: number; y: number; w: number; h: number } {
@@ -138,7 +115,6 @@ export function ScreenshotPage() {
   const [viewImage, setViewImage] = useState<string | null>(null);
   const [viewLoading, setViewLoading] = useState(false);
   const [viewerRect, setViewerRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const [viewerFullscreen, setViewerFullscreen] = useState(false);
   const [viewerResizing, setViewerResizing] = useState(false);
   const viewRequestRef = useRef(0);
 
@@ -186,7 +162,6 @@ export function ScreenshotPage() {
     const requestId = viewRequestRef.current + 1;
     viewRequestRef.current = requestId;
     setViewing(record);
-    setViewerFullscreen(false);
     setViewerRect(defaultViewerRect());
     setViewImage(null);
     setViewLoading(true);
@@ -201,15 +176,6 @@ export function ScreenshotPage() {
     } finally {
       if (viewRequestRef.current === requestId) setViewLoading(false);
     }
-    // Expand the app window to the whole monitor so the viewer dialog and its
-    // fullscreen mode can use the entire screen, not just the normal window.
-    try {
-      await setScreenshotViewerScreen(true);
-    } catch {
-      // keep viewer usable inside the normal window if this fails
-    }
-    await waitForViewportStable();
-    if (viewRequestRef.current === requestId) setViewerRect(defaultViewerRect());
   };
 
   const closeViewer = () => {
@@ -217,12 +183,10 @@ export function ScreenshotPage() {
     setViewing(null);
     setViewImage(null);
     setViewLoading(false);
-    setViewerFullscreen(false);
-    void setScreenshotViewerScreen(false).catch(() => {});
   };
 
   const startViewerResize = (direction: string, event: ReactPointerEvent<HTMLDivElement>) => {
-    if (viewerFullscreen || !viewerRect) return;
+    if (!viewerRect) return;
     event.preventDefault();
     event.stopPropagation();
     const start = { x: event.clientX, y: event.clientY, rect: { ...viewerRect } };
@@ -263,9 +227,7 @@ export function ScreenshotPage() {
   useEffect(() => {
     if (!viewing) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (viewerFullscreen) setViewerFullscreen(false);
-      else closeViewer();
+      if (event.key === "Escape") closeViewer();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -654,13 +616,11 @@ export function ScreenshotPage() {
           }}
         >
           <div
-            className={`shot-viewer-dialog ${viewerFullscreen ? "fullscreen" : ""} ${viewerResizing ? "resizing" : ""}`}
+            className={`shot-viewer-dialog ${viewerResizing ? "resizing" : ""}`}
             role="dialog"
             aria-modal="true"
             style={
-              viewerFullscreen || !viewerRect
-                ? undefined
-                : { left: viewerRect.x, top: viewerRect.y, width: viewerRect.w, height: viewerRect.h }
+              viewerRect ? { left: viewerRect.x, top: viewerRect.y, width: viewerRect.w, height: viewerRect.h } : undefined
             }
           >
             <div className="shot-viewer-header">
@@ -668,15 +628,6 @@ export function ScreenshotPage() {
                 {viewing.filename}
               </div>
               <div className="shot-viewer-head-actions">
-                <button
-                  type="button"
-                  className="icon-button"
-                  title={viewerFullscreen ? "退出全屏" : "全屏查看"}
-                  aria-label={viewerFullscreen ? "退出全屏" : "全屏查看"}
-                  onClick={() => setViewerFullscreen((value) => !value)}
-                >
-                  {viewerFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </button>
                 <button type="button" className="icon-button" title="关闭" aria-label="关闭" onClick={closeViewer}>
                   <X size={16} />
                 </button>
@@ -718,15 +669,13 @@ export function ScreenshotPage() {
                 </Button>
               </div>
             </div>
-            {!viewerFullscreen
-              ? (["n", "s", "e", "w", "nw", "ne", "sw", "se"] as const).map((direction) => (
-                  <div
-                    key={direction}
-                    className={`shot-viewer-resize ${direction}`}
-                    onPointerDown={(event) => startViewerResize(direction, event)}
-                  />
-                ))
-              : null}
+            {(["n", "s", "e", "w", "nw", "ne", "sw", "se"] as const).map((direction) => (
+              <div
+                key={direction}
+                className={`shot-viewer-resize ${direction}`}
+                onPointerDown={(event) => startViewerResize(direction, event)}
+              />
+            ))}
           </div>
         </div>
       ) : null}

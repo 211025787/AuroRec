@@ -4327,9 +4327,9 @@ html[data-surface="shot-immersive"] #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  width: 88px;
-  height: 38px;
+  gap: 0;
+  width: 42px;
+  height: 42px;
   padding: 0;
   border: none;
   border-radius: 9px;
@@ -4696,4 +4696,23 @@ textarea.shot-editor-text-input {
   overflow: hidden;
   white-space: pre;
   display: block;
+}
+
+
+/* Global styled tooltip */
+.app-tooltip {
+  position: fixed;
+  z-index: 99999;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(28, 28, 30, 0.94);
+  color: #fff;
+  font-family: var(--font-sans, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  animation: fade-in 0.12s ease;
 }

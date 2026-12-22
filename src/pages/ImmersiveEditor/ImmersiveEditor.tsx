@@ -4,7 +4,6 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUpRight,
   Check,
-  ChevronDown,
   ChevronsDown,
   Circle,
   ClipboardCopy,
@@ -28,6 +27,7 @@ import {
   startLongFromEditor,
 } from "../../services/screenshot";
 import { LongShotMask } from "../../components/LongShotMask/LongShotMask";
+import { TooltipLayer } from "../../components/TooltipLayer/TooltipLayer";
 import { errorText } from "../../utils/errors";
 
 type Tool = "rect" | "ellipse" | "arrow" | "pen" | "text" | "mosaic" | "pan";
@@ -106,18 +106,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof Square }[] = [
 
 const COLORS = ["#ff453a", "#ff9f0a", "#ffd60a", "#30d158", "#0a84ff", "#ffffff", "#1c1c1e"];
 const SIZES = [2, 4, 7];
-const FONTS: { label: string; value: string }[] = [
-  { label: "默认", value: '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
-  { label: "微软雅黑", value: '"Microsoft YaHei", "PingFang SC", sans-serif' },
-  { label: "宋体", value: '"SimSun", "Songti SC", serif' },
-  { label: "黑体", value: '"SimHei", "Heiti SC", sans-serif' },
-  { label: "楷体", value: '"KaiTi", "STKaiti", serif' },
-  { label: "Segoe UI", value: '"Segoe UI", sans-serif' },
-  { label: "Arial", value: "Arial, Helvetica, sans-serif" },
-  { label: "Times New Roman", value: '"Times New Roman", Times, serif' },
-  { label: "Consolas", value: 'Consolas, "Courier New", monospace' },
-];
-const DEFAULT_FONT = FONTS[0].value;
+const DEFAULT_FONT = '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
 const DEFAULT_TEXT_SIZE = 36;
 
 let shapeSeq = 0;
@@ -502,8 +491,6 @@ export function ImmersiveEditor({
   const [tool, setTool] = useState<Tool>("rect");
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(4);
-  const [textFont, setTextFont] = useState(DEFAULT_FONT);
-  const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [contentView, setContentView] = useState<ContentView | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -616,14 +603,12 @@ export function ImmersiveEditor({
     applyRedo([]);
     setDraft(null);
     setTextState(null);
-    setFontMenuOpen(false);
     setContentView(null);
     setPanning(false);
     spaceHeldRef.current = false;
     setSpaceHeld(false);
     panDragRef.current = null;
     setTool("rect");
-    setTextFont(DEFAULT_FONT);
     dragRef.current = null;
     shapeDragRef.current = null;
     setShapeHover(null);
@@ -660,16 +645,6 @@ export function ImmersiveEditor({
   }, [imageData, recordId]);
 
   useEffect(() => {
-    if (!fontMenuOpen) return;
-    const onDown = (event: MouseEvent) => {
-      const target = event.target as Element | null;
-      if (!target?.closest?.(".immersive-font-picker")) setFontMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [fontMenuOpen]);
-
-  useEffect(() => {
     const el = toolbarRef.current;
     if (!el) return;
     const update = () => {
@@ -686,7 +661,7 @@ export function ImmersiveEditor({
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [context?.record.id, image, tool, textEdit, fontMenuOpen, viewport.width]);
+  }, [context?.record.id, image, tool, textEdit, viewport.width]);
 
   // Ctrl + mouse wheel zoom, anchored at the mouse cursor position inside the
   // fixed editor frame (the image transforms inside the frame).
@@ -1253,14 +1228,12 @@ export function ImmersiveEditor({
   };
 
   const beginTextEdit = (point: Point, existingIndex: number | null) => {
-    setFontMenuOpen(false);
     if (existingIndex != null) {
       const existing = shapesRef.current[existingIndex];
       if (!existing || existing.tool !== "text" || !existing.text) return;
       const fontSize = resolveFontSize(existing);
       const fontFamily = resolveFontFamily(existing);
       setColor(existing.color);
-      setTextFont(fontFamily);
       setTextState({
         index: existingIndex,
         x: existing.x,
@@ -1280,21 +1253,10 @@ export function ImmersiveEditor({
         color,
         size,
         fontSize: DEFAULT_TEXT_SIZE,
-        fontFamily: textFont,
+        fontFamily: DEFAULT_FONT,
       });
     }
     setEditSession((value) => value + 1);
-  };
-
-  const applyFontFamily = (fontFamily: string) => {
-    setTextFont(fontFamily);
-    setFontMenuOpen(false);
-    const editing = textEditRef.current;
-    if (editing) {
-      const next = { ...editing, fontFamily };
-      textEditRef.current = next;
-      setTextEdit(next);
-    }
   };
 
   const applyColor = (value: string) => {
@@ -1518,7 +1480,6 @@ export function ImmersiveEditor({
     if (!context || !scrollTarget || busyRef.current || launchingRef.current) return;
     launchingRef.current = true;
     if (textEditRef.current) commitTextEdit();
-    setFontMenuOpen(false);
     setScrollLaunch(mode);
     try {
       // Let the annotation toolbar / side buttons retract smoothly; the long
@@ -1535,8 +1496,6 @@ export function ImmersiveEditor({
     }
   };
 
-  const activeFontFamily = textEdit?.fontFamily ?? textFont;
-  const activeFontLabel = FONTS.find((item) => item.value === activeFontFamily)?.label ?? "默认";
   const textInputStyle = textEdit
     ? (() => {
         const lines = textEdit.value.split("\n");
@@ -1575,8 +1534,8 @@ export function ImmersiveEditor({
       );
   }
 
-  const scrollW = 100;
-  const scrollH = 96;
+  const scrollW = 56;
+  const scrollH = 104;
   let scrollLeft = frameRect.x + frameRect.w + gap;
   if (scrollLeft + scrollW > viewport.width - 8) {
     scrollLeft = Math.max(8, viewport.width - scrollW - 8);
@@ -1766,41 +1725,6 @@ export function ImmersiveEditor({
             </button>
           ))}
         </div>
-        {tool === "text" || textEdit ? (
-          <>
-            <span className="immersive-divider" />
-            <div className="immersive-group immersive-text-options">
-              <div className="immersive-font-picker">
-                <button
-                  type="button"
-                  className="immersive-font-trigger"
-                  title="字体"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => setFontMenuOpen((open) => !open)}
-                >
-                  <span>{activeFontLabel}</span>
-                  <ChevronDown size={12} />
-                </button>
-                {fontMenuOpen ? (
-                  <div className="immersive-font-menu">
-                    {FONTS.map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        className={`immersive-font-option ${activeFontFamily === item.value ? "active" : ""}`}
-                        style={{ fontFamily: item.value }}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => applyFontFamily(item.value)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </>
-        ) : null}
         <span className="immersive-divider" />
         <div className="immersive-group">
           <button type="button" className="immersive-tool" disabled={shapes.length === 0} title="撤销" onClick={undo}>
@@ -1862,21 +1786,21 @@ export function ImmersiveEditor({
             type="button"
             className="immersive-scroll-btn"
             disabled={busy || scrollLaunch !== null}
-            title="收起标注栏并自动滚动截取长图"
+            aria-label="自动滚动截图"
+            data-tooltip="自动滚动截图"
             onClick={() => void handleEnterScroll("auto")}
           >
-            <ChevronsDown size={16} strokeWidth={2} />
-            自动滚动
+            <ChevronsDown size={19} strokeWidth={2} />
           </button>
           <button
             type="button"
             className="immersive-scroll-btn"
             disabled={busy || scrollLaunch !== null}
-            title="收起标注栏并手动滚动截取长图"
+            aria-label="手动滚动截图"
+            data-tooltip="手动滚动截图"
             onClick={() => void handleEnterScroll("manual")}
           >
-            <Hand size={16} strokeWidth={1.9} />
-            手动滚动
+            <Hand size={18} strokeWidth={1.9} />
           </button>
         </div>
       ) : null}
@@ -1884,6 +1808,7 @@ export function ImmersiveEditor({
       {shapeHint ? <div className="immersive-shape-hint">{shapeHint}</div> : null}
 
       {notice ? <div className="immersive-notice">{notice}</div> : null}
+      <TooltipLayer />
     </div>
   );
 }

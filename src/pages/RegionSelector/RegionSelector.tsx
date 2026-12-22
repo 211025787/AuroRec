@@ -8,6 +8,7 @@ import { confirmLongRegion, confirmScreenshotRegion } from "../../services/scree
 import { errorText } from "../../utils/errors";
 import { EVENTS } from "../../services/events";
 import { LongShotMask } from "../../components/LongShotMask/LongShotMask";
+import { TooltipLayer } from "../../components/TooltipLayer/TooltipLayer";
 
 interface CssRect {
   x: number;
@@ -388,6 +389,7 @@ export function RegionSelector() {
         cancel();
       }}
     >
+      <TooltipLayer />
       {!sel ? <div className="region-dim" /> : null}
 
       {!sel ? (

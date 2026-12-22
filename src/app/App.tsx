@@ -6,6 +6,7 @@ import { errorText } from "../utils/errors";
 import { Sidebar } from "../components/Sidebar/Sidebar";
 import { TitleBar } from "../components/TitleBar/TitleBar";
 import { ToastHost } from "../components/Toast/Toast";
+import { TooltipLayer } from "../components/TooltipLayer/TooltipLayer";
 import { Modal } from "../components/Modal/Modal";
 import { Button } from "../components/Button/Button";
 import { RecorderPage } from "../pages/Recorder/RecorderPage";
@@ -37,6 +38,7 @@ export default function App() {
           )}
         </main>
         <ToastHost />
+        <TooltipLayer />
         <ExitConfirmModal />
       </div>
     </>
