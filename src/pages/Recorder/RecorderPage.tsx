@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   Mic,
   MousePointer2,
   MousePointerClick,
+  RefreshCw,
   Settings,
   Spline,
+  Video,
   Volume2,
 } from "lucide-react";
 import type { QualityPreset, ResolutionPreset } from "../../types";
@@ -14,6 +17,7 @@ import { useAppResources } from "../../stores/appResourcesStore";
 import { useUiStore, toast } from "../../stores/uiStore";
 import { openRegionSelector, setWindowHighlight } from "../../services/capture";
 import { setMicMonitor } from "../../services/audio";
+import { cameraWindowLabel, listCameraDevices, syncCameraWindows, type CameraDeviceInfo, type CameraWindowRequest } from "../../services/camera";
 import { errorText } from "../../utils/errors";
 import { splitAccelerator } from "../../utils/format";
 import { Card, CardTitle } from "../../components/Card/Card";
@@ -49,6 +53,21 @@ const QUALITY_OPTIONS: SegmentedOption<QualityPreset>[] = [
   { value: "high", label: "高质量" },
 ];
 
+async function syncCameraPreviews(list: CameraDeviceInfo[], selectedIds: string[]) {
+  const requests: CameraWindowRequest[] = [];
+  for (const id of selectedIds) {
+    const device = list.find((item) => item.deviceId === id);
+    if (device) {
+      requests.push({ label: cameraWindowLabel(id), deviceId: id, name: device.label });
+    }
+  }
+  try {
+    await syncCameraWindows(requests);
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
 export function RecorderPage() {
   const settings = useSettingsStore((state) => state.settings);
   const updateRecording = useSettingsStore((state) => state.updateRecording);
@@ -68,6 +87,9 @@ export function RecorderPage() {
   const micLevel = useAppResources((state) => state.micLevel);
   const refreshSources = useAppResources((state) => state.refreshSources);
   const refreshDevices = useAppResources((state) => state.refreshDevices);
+
+  const [cameraDevices, setCameraDevices] = useState<CameraDeviceInfo[]>([]);
+  const [cameraLoading, setCameraLoading] = useState(false);
 
   const busy =
     view.state === "preparing" || view.state === "recording" || view.state === "paused" || view.state === "stopping";
@@ -147,6 +169,83 @@ export function RecorderPage() {
     ];
   }, [devices.inputDevices]);
 
+  // React to the master camera toggle: request permission, list devices,
+  // pick a default device when none is selected, and open preview windows.
+  useEffect(() => {
+    if (!settings) return;
+    let cancelled = false;
+    if (!prefs?.cameraEnabled) {
+      setCameraDevices([]);
+      setCameraLoading(false);
+      void syncCameraWindows([]).catch(() => {});
+      return;
+    }
+    setCameraLoading(true);
+    (async () => {
+      try {
+        const list = await listCameraDevices(true);
+        if (cancelled) return;
+        setCameraDevices(list);
+        if (list.length === 0) {
+          toast("未检测到可用的摄像头设备", "warning");
+          return;
+        }
+        const current = useSettingsStore.getState().settings?.recording.cameraDevices ?? [];
+        let selected = current.filter((id) => list.some((device) => device.deviceId === id));
+        if (selected.length === 0) {
+          selected = [list[0].deviceId];
+        }
+        if (selected.length !== current.length || selected.some((id, index) => id !== current[index])) {
+          updateRecording({ cameraDevices: selected });
+        }
+        // The device-list effect below opens/updates the preview windows once
+        // the selection state settles (avoids duplicate sync races).
+      } catch (error) {
+        if (!cancelled) {
+          toast(`无法访问摄像头：${errorText(error)}`, "error");
+          updateRecording({ cameraEnabled: false });
+        }
+      } finally {
+        if (!cancelled) setCameraLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.recording.cameraEnabled]);
+
+  // Keep floating camera windows in sync with the checked device list.
+  useEffect(() => {
+    if (!settings || !prefs?.cameraEnabled || cameraDevices.length === 0) return;
+    const selected = (prefs.cameraDevices ?? []).filter((id) => cameraDevices.some((device) => device.deviceId === id));
+    void syncCameraPreviews(cameraDevices, selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs?.cameraEnabled, prefs?.cameraDevices, cameraDevices]);
+
+  // Refresh the device list when cameras are plugged in / removed.
+  useEffect(() => {
+    if (!settings) return;
+    const media = navigator.mediaDevices;
+    if (!media?.addEventListener) return;
+    const onDeviceChange = () => {
+      const state = useSettingsStore.getState().settings;
+      if (!state?.recording.cameraEnabled) return;
+      void listCameraDevices(false)
+        .then((list) => {
+          if (list.length === 0) return;
+          setCameraDevices(list);
+          const current = useSettingsStore.getState().settings?.recording.cameraDevices ?? [];
+          const selected = current.filter((id) => list.some((device) => device.deviceId === id));
+          if (selected.length !== current.length) updateRecording({ cameraDevices: selected });
+        })
+        .catch(() => {});
+    };
+    media.addEventListener("devicechange", onDeviceChange);
+    return () => media.removeEventListener("devicechange", onDeviceChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings !== null]);
+
   if (completion) {
     return <CompletionView record={completion} onAgain={dismissCompletion} />;
   }
@@ -208,6 +307,42 @@ export function RecorderPage() {
       await openRegionSelector(targetMonitor);
     } catch (error) {
       toast(errorText(error), "error");
+    }
+  };
+
+  const handleCameraToggle = (enabled: boolean) => {
+    updateRecording({ cameraEnabled: enabled }, { flush: true });
+    if (!enabled) void syncCameraWindows([]).catch(() => {});
+  };
+
+  const toggleCameraDevice = (deviceId: string) => {
+    if (!prefs) return;
+    const current = prefs.cameraDevices ?? [];
+    const next = current.includes(deviceId) ? current.filter((id) => id !== deviceId) : [...current, deviceId];
+    updateRecording({ cameraDevices: next }, { flush: true });
+  };
+
+  const refreshCameras = async () => {
+    setCameraLoading(true);
+    try {
+      const list = await listCameraDevices(true);
+      setCameraDevices(list);
+      if (list.length === 0) {
+        toast("未检测到可用的摄像头设备", "warning");
+        await syncCameraWindows([]).catch(() => {});
+        return;
+      }
+      const current = useSettingsStore.getState().settings?.recording.cameraDevices ?? [];
+      let selected = current.filter((id) => list.some((device) => device.deviceId === id));
+      if (selected.length === 0) selected = [list[0].deviceId];
+      if (selected.length !== current.length || selected.some((id, index) => id !== current[index])) {
+        updateRecording({ cameraDevices: selected });
+      }
+      await syncCameraPreviews(list, selected);
+    } catch (error) {
+      toast(`无法访问摄像头：${errorText(error)}`, "error");
+    } finally {
+      setCameraLoading(false);
     }
   };
 
@@ -361,6 +496,80 @@ export function RecorderPage() {
             </div>
           </Card>
         </div>
+
+        <Card>
+          <CardTitle hint="可多选，每个摄像头独立悬浮窗，可拖动与缩放">摄像头</CardTitle>
+          <div className="setting-rows">
+            <div className="setting-row">
+              <div className={`row-icon ${prefs.cameraEnabled ? "enabled" : ""}`}>
+                <Video size={17} strokeWidth={1.8} />
+              </div>
+              <div className="row-main">
+                <span className="row-title">摄像头录制</span>
+                <span className="row-desc">
+                  {prefs.cameraEnabled
+                    ? cameraDevices.length === 0
+                      ? "正在检测摄像头设备…"
+                      : `已开启 · 已选 ${(prefs.cameraDevices ?? []).filter((id) => cameraDevices.some((d) => d.deviceId === id)).length} 个摄像头，画面显示在悬浮小窗中`
+                    : "开启后显示摄像头悬浮小窗，可选择电脑自带或外接摄像头"}
+                </span>
+              </div>
+              <div className="row-control">
+                <Toggle
+                  checked={prefs.cameraEnabled}
+                  onChange={handleCameraToggle}
+                  ariaLabel="摄像头录制"
+                />
+              </div>
+            </div>
+          </div>
+          {prefs.cameraEnabled ? (
+            <div className="camera-panel">
+              <div className="camera-panel-head">
+                <span className="camera-panel-label">选择摄像头（可多选）</span>
+                <button
+                  type="button"
+                  className="icon-button bordered camera-refresh-btn"
+                  title="刷新摄像头列表"
+                  aria-label="刷新摄像头列表"
+                  disabled={cameraLoading}
+                  onClick={() => void refreshCameras()}
+                >
+                  <RefreshCw size={14} className={cameraLoading ? "refresh-spinning" : ""} />
+                </button>
+              </div>
+              {cameraDevices.length === 0 ? (
+                <div className="camera-empty">
+                  {cameraLoading ? "正在检测摄像头设备…" : "未检测到摄像头设备，请连接摄像头后点击刷新"}
+                </div>
+              ) : (
+                <div className="camera-options">
+                  {cameraDevices.map((device) => {
+                    const active = (prefs.cameraDevices ?? []).includes(device.deviceId);
+                    return (
+                      <button
+                        key={device.deviceId}
+                        type="button"
+                        className={`camera-option ${active ? "active" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => toggleCameraDevice(device.deviceId)}
+                      >
+                        <span className={`camera-option-check ${active ? "checked" : ""}`}>
+                          {active ? <Check size={12} strokeWidth={2.6} /> : null}
+                        </span>
+                        <Video size={14} strokeWidth={1.8} className="camera-option-icon" />
+                        <span className="camera-option-name">{device.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="camera-panel-hint">
+                悬浮窗可直接按住拖动位置，拖拽四边或四角调整大小；悬浮窗画面会随屏幕录制一并录入。
+              </p>
+            </div>
+          ) : null}
+        </Card>
 
         <Card className="mouse-card">
           <div className="toggle-grid">

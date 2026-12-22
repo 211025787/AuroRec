@@ -9,6 +9,7 @@ import { ScreenshotPicker } from "./pages/ScreenshotPicker/ScreenshotPicker";
 import { LongShotMask } from "./components/LongShotMask/LongShotMask";
 import { LongPreview } from "./components/LongPreview/LongPreview";
 import { ImmersiveEditor } from "./pages/ImmersiveEditor/ImmersiveEditor";
+import { CameraPreview } from "./pages/CameraPreview/CameraPreview";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/animations.css";
@@ -28,7 +29,13 @@ document.documentElement.dataset.surface = label;
 const container = document.getElementById("root")!;
 const root = ReactDOM.createRoot(container);
 
-if (label === "toolbar") {
+if (label.startsWith("camera-")) {
+  root.render(
+    <React.StrictMode>
+      <CameraPreview />
+    </React.StrictMode>,
+  );
+} else if (label === "toolbar") {
   root.render(
     <React.StrictMode>
       <RecordingToolbar />

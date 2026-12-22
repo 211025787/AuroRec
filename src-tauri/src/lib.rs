@@ -32,6 +32,12 @@ use crate::tray::TrayHandles;
 
 pub fn run() {
     tauri::Builder::default()
+        .on_permission_request(|_webview, kind| match kind {
+            tauri::webview::PermissionKind::Camera | tauri::webview::PermissionKind::Microphone => {
+                tauri::webview::PermissionResponse::Allow
+            }
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             crate::core::windowing::show_main_window(app);
         }))
@@ -95,6 +101,9 @@ pub fn run() {
             commands::screenshot::start_long_screenshot,
             commands::screenshot::start_long_from_editor,
             commands::screenshot::set_screenshot_viewer_screen,
+            commands::camera::sync_camera_windows,
+            commands::camera::close_camera_windows,
+            commands::camera::get_camera_preview_context,
             commands::screenshot::long_screenshot_action,
             commands::screenshot::get_screenshots,
             commands::screenshot::get_screenshot_image,
@@ -210,6 +219,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         restore_main_after_screenshot: AtomicBool::new(false),
         overlay_state: Mutex::new(None),
         last_completion: Mutex::new(None),
+        camera_previews: Mutex::new(std::collections::HashMap::new()),
     });
 
     if !loaded {

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -96,6 +97,14 @@ pub struct LongMaskContext {
     pub region_height: u32,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraPreviewContext {
+    pub label: String,
+    pub device_id: String,
+    pub name: String,
+}
+
 /// Context for the fullscreen immersive screenshot editor window.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,4 +165,6 @@ pub struct AppState {
     /// Last completed recording, used to restore the completion page when the
     /// main window is recreated after recording.
     pub last_completion: Mutex<Option<crate::storage::RecordingRecord>>,
+    /// Device info for each floating camera preview window (keyed by window label).
+    pub camera_previews: Mutex<HashMap<String, CameraPreviewContext>>,
 }

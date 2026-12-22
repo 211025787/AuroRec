@@ -186,6 +186,7 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
             let _ = window.destroy();
         }
     }
+    close_all_camera_windows(app);
     if let Some(state) = app.try_state::<AppState>() {
         *state.region_selector.lock() = None;
         *state.screenshot_picker.lock() = None;
@@ -194,6 +195,66 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
         *state.immersive.lock() = None;
         *state.overlay_state.lock() = None;
     }
+}
+
+/// Close every floating camera preview window and release their device state.
+pub fn close_all_camera_windows(app: &AppHandle) {
+    let labels: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|label| label.starts_with("camera-"))
+        .cloned()
+        .collect();
+    for label in labels {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.destroy();
+        }
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        state.camera_previews.lock().clear();
+    }
+}
+
+/// Create one frameless floating camera preview window (draggable/resizable by
+/// the frontend). Camera windows are intentionally NOT excluded from capture,
+/// so the camera overlay appears in screen recordings like other visible apps.
+pub fn create_camera_window(app: &AppHandle, label: &str, name: &str, index: usize) -> AppResult<()> {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.set_title(&format!("摄像头 · {name}"));
+        if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+        }
+        return Ok(());
+    }
+    let monitor = platform::find_monitor(None);
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(format!("摄像头 · {name}"))
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
+        .inner_size(320.0, 240.0)
+        .min_inner_size(160.0, 120.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .focused(false)
+        .visible(false);
+    if let Some(monitor) = &monitor {
+        let scale = monitor.scale_factor.max(0.5);
+        let width = 320.0 * scale;
+        let height = 240.0 * scale;
+        let margin = 24.0 * scale;
+        let step = 28.0 * scale;
+        let max_x = monitor.x as f64 + monitor.width as f64 - width - margin;
+        let max_y = monitor.y as f64 + monitor.height as f64 - height - margin;
+        let px = (max_x - index as f64 * step).max(monitor.x as f64 + margin);
+        let py = (max_y - index as f64 * step).max(monitor.y as f64 + margin);
+        builder = builder.position(px / scale, py / scale);
+    }
+    let window = builder.build()?;
+    let _ = window.show();
+    Ok(())
 }
 
 pub fn hide_main_window(app: &AppHandle) {

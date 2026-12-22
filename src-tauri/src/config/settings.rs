@@ -157,6 +157,10 @@ pub struct RecordingPrefs {
     pub click_effect: bool,
     /// Show a fading trail following the mouse path.
     pub mouse_trail: bool,
+    /// Show floating camera preview windows while recording.
+    pub camera_enabled: bool,
+    /// Browser device ids of the selected camera devices.
+    pub camera_devices: Vec<String>,
 }
 
 impl Default for RecordingPrefs {
@@ -177,6 +181,8 @@ impl Default for RecordingPrefs {
             show_cursor: true,
             click_effect: false,
             mouse_trail: false,
+            camera_enabled: false,
+            camera_devices: Vec::new(),
         }
     }
 }

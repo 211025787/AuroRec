@@ -34,6 +34,8 @@ export interface RecordingPrefs {
   showCursor: boolean;
   clickEffect: boolean;
   mouseTrail: boolean;
+  cameraEnabled: boolean;
+  cameraDevices: string[];
 }
 
 export interface ShortcutSettings {
