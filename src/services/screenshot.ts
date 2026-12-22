@@ -55,6 +55,9 @@ export const getScreenshots = () => invoke<ScreenshotView[]>("get_screenshots");
 
 export const getScreenshotImage = (id: string) => invoke<string>("get_screenshot_image", { id });
 
+export const setScreenshotViewerScreen = (active: boolean) =>
+  invoke<void>("set_screenshot_viewer_screen", { active });
+
 export const deleteScreenshot = (id: string) => invoke<void>("delete_screenshot", { id });
 
 export const openScreenshotFile = (id: string) => invoke<void>("open_screenshot", { id });

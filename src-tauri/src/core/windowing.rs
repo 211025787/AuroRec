@@ -105,12 +105,64 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// Send the main window to the system tray (kept alive hidden so restoring it
-/// is instant and reliable without recreating the WebView).
-pub fn close_main_to_tray(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.hide();
+/// Remembers whether the main window was maximized/fullscreen before entering
+/// the screenshot viewer's monitor-sized screen.
+static VIEWER_WINDOW_RESTORE: std::sync::Mutex<Option<(bool, bool)>> = std::sync::Mutex::new(None);
+
+/// Expand the main window to cover the whole monitor while the screenshot
+/// viewer is open, so the viewer dialog / fullscreen mode uses the entire
+/// computer screen instead of being limited to the normal app window.
+pub fn enter_viewer_fullscreen(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let was_maximized = window.is_maximized().unwrap_or(false);
+    let was_fullscreen = window.is_fullscreen().unwrap_or(false);
+    if let Ok(mut guard) = VIEWER_WINDOW_RESTORE.lock() {
+        if guard.is_none() {
+            *guard = Some((was_maximized, was_fullscreen));
+        }
     }
+    if was_fullscreen {
+        return;
+    }
+    if was_maximized {
+        let _ = window.unmaximize();
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    let _ = window.set_fullscreen(true);
+    let _ = window.set_focus();
+}
+
+/// Restore the main window to its normal size after the screenshot viewer closes.
+pub fn leave_viewer_fullscreen(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let restore = VIEWER_WINDOW_RESTORE.lock().ok().and_then(|mut guard| guard.take());
+    let (was_maximized, was_fullscreen) = restore.unwrap_or((false, false));
+    if was_fullscreen {
+        return;
+    }
+    let _ = window.set_fullscreen(false);
+    if was_maximized {
+        std::thread::sleep(std::time::Duration::from_millis(35));
+        let _ = window.maximize();
+    }
+}
+
+/// Send the app to the system tray and release all WebView memory: destroy the
+/// main window and idle auxiliary windows, then recreate the main window lazily
+/// when the user reopens it from the tray / hotkey.
+pub fn close_main_to_tray(app: &AppHandle) {
+    let busy = app
+        .try_state::<AppState>()
+        .map(|state| state.manager.is_busy())
+        .unwrap_or(false);
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        let _ = window.destroy();
+    }
+    destroy_auxiliary_windows(app, busy);
 }
 
 /// Destroy auxiliary WebView windows to free memory. While recording, the
@@ -145,10 +197,10 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
 }
 
 pub fn hide_main_window(app: &AppHandle) {
-    // Hide (not destroy) the main window while capturing. The main window is
-    // not auto-restored after editing; the user can reopen it from the tray.
+    // Destroy the main WebView while capturing so no background memory lingers;
+    // the main window is not auto-restored after editing (reopen from tray).
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
 }
 

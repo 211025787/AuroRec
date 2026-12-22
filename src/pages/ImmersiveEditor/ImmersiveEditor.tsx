@@ -119,8 +119,6 @@ const FONTS: { label: string; value: string }[] = [
 ];
 const DEFAULT_FONT = FONTS[0].value;
 const DEFAULT_TEXT_SIZE = 36;
-const MIN_TEXT_SIZE = 12;
-const MAX_TEXT_SIZE = 160;
 
 let shapeSeq = 0;
 function nextShapeId(): string {
@@ -158,6 +156,242 @@ function normalizeShape(shape: Shape): Shape {
   return { ...shape, x, y, w, h };
 }
 
+type ResizeHandle = "n" | "s" | "e" | "w" | "nw" | "ne" | "se" | "sw";
+type ShapeInteractionMode = "move" | ResizeHandle;
+
+interface ShapeHit {
+  index: number;
+  mode: ShapeInteractionMode;
+}
+
+interface ShapeBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface ShapeDragState {
+  index: number;
+  mode: ShapeInteractionMode;
+  startPoint: Point;
+  original: Shape;
+  frame: ShapeBounds;
+  pendingTextEdit: boolean;
+  moved: boolean;
+}
+
+const HANDLE_CURSORS: Record<ResizeHandle, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+};
+
+function cursorForMode(mode: ShapeInteractionMode): string {
+  return mode === "move" ? "move" : HANDLE_CURSORS[mode];
+}
+
+function shapeFrame(
+  shape: Shape,
+  measureText: (text: string, fontSize: number, fontFamily: string) => number,
+): ShapeBounds {
+  if (shape.tool === "text") {
+    const fontSize = resolveFontSize(shape);
+    const fontFamily = resolveFontFamily(shape);
+    const lines = (shape.text ?? "").split("\n");
+    let width = 1;
+    for (const line of lines) {
+      width = Math.max(width, measureText(line || " ", fontSize, fontFamily));
+    }
+    return {
+      x: shape.x,
+      y: shape.y,
+      w: Math.max(8, width),
+      h: Math.max(8, fontSize * 1.3 * Math.max(1, lines.length)),
+    };
+  }
+  if (shape.tool === "arrow") {
+    const x1 = shape.x;
+    const y1 = shape.y;
+    const x2 = shape.x + shape.w;
+    const y2 = shape.y + shape.h;
+    const pad = Math.max(8, shape.size * 1.6);
+    return {
+      x: Math.min(x1, x2) - pad,
+      y: Math.min(y1, y2) - pad,
+      w: Math.abs(x2 - x1) + pad * 2,
+      h: Math.abs(y2 - y1) + pad * 2,
+    };
+  }
+  if (shape.tool === "pen" && shape.points && shape.points.length > 0) {
+    const xs = shape.points.map((p) => p.x);
+    const ys = shape.points.map((p) => p.y);
+    const pad = Math.max(8, shape.size * 1.6);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    return { x: minX - pad, y: minY - pad, w: Math.max(1, maxX - minX) + pad * 2, h: Math.max(1, maxY - minY) + pad * 2 };
+  }
+  const l = Math.min(shape.x, shape.x + shape.w);
+  const t = Math.min(shape.y, shape.y + shape.h);
+  return { x: l, y: t, w: Math.max(1, Math.abs(shape.w)), h: Math.max(1, Math.abs(shape.h)) };
+}
+
+function pointSegmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.min(1, Math.max(0, ((px - ax) * vx + (py - ay) * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function hitShapeFrame(
+  frame: ShapeBounds,
+  point: Point,
+  scale: number,
+  allowResize: boolean,
+): ShapeInteractionMode | null {
+  const edge = 7 / Math.max(0.05, scale);
+  const corner = 11 / Math.max(0.05, scale);
+  const insideX = point.x >= frame.x - edge && point.x <= frame.x + frame.w + edge;
+  const insideY = point.y >= frame.y - edge && point.y <= frame.y + frame.h + edge;
+  if (!insideX || !insideY) return null;
+  if (allowResize) {
+    const nearL = Math.abs(point.x - frame.x) <= corner;
+    const nearR = Math.abs(point.x - (frame.x + frame.w)) <= corner;
+    const nearT = Math.abs(point.y - frame.y) <= corner;
+    const nearB = Math.abs(point.y - (frame.y + frame.h)) <= corner;
+    if (nearL && nearT) return "nw";
+    if (nearR && nearT) return "ne";
+    if (nearL && nearB) return "sw";
+    if (nearR && nearB) return "se";
+    const lEdge = Math.abs(point.x - frame.x) <= edge;
+    const rEdge = Math.abs(point.x - (frame.x + frame.w)) <= edge;
+    const tEdge = Math.abs(point.y - frame.y) <= edge;
+    const bEdge = Math.abs(point.y - (frame.y + frame.h)) <= edge;
+    if (lEdge) return "w";
+    if (rEdge) return "e";
+    if (tEdge) return "n";
+    if (bEdge) return "s";
+  }
+  if (point.x >= frame.x && point.x <= frame.x + frame.w && point.y >= frame.y && point.y <= frame.y + frame.h) {
+    return "move";
+  }
+  return null;
+}
+
+function resizeShapeFrame(
+  original: ShapeBounds,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  minW: number,
+  minH: number,
+  maxW: number,
+  maxH: number,
+): ShapeBounds {
+  let l = original.x;
+  let t = original.y;
+  let r = original.x + original.w;
+  let b = original.y + original.h;
+  if (handle.includes("w")) l = Math.max(0, Math.min(r - minW, original.x + dx));
+  if (handle.includes("e")) r = Math.min(maxW, Math.max(l + minW, original.x + original.w + dx));
+  if (handle.includes("n")) t = Math.max(0, Math.min(b - minH, original.y + dy));
+  if (handle.includes("s")) b = Math.min(maxH, Math.max(t + minH, original.y + original.h + dy));
+  return { x: l, y: t, w: Math.max(1, r - l), h: Math.max(1, b - t) };
+}
+
+function clampMoveOffset(offset: number, start: number, size: number, limit: number): number {
+  const minOffset = start < 0 ? 0 : -start;
+  const maxOffset = start + size > limit ? 0 : limit - start - size;
+  if (minOffset > maxOffset) return 0;
+  return Math.min(Math.max(offset, minOffset), maxOffset);
+}
+
+function movedShapeFrame(original: ShapeBounds, dx: number, dy: number, maxW: number, maxH: number): { dx: number; dy: number } {
+  return {
+    dx: clampMoveOffset(dx, original.x, original.w, maxW),
+    dy: clampMoveOffset(dy, original.y, original.h, maxH),
+  };
+}
+
+function remapShape(shape: Shape, oldFrame: ShapeBounds, newFrame: ShapeBounds): Shape {
+  if (shape.tool === "rect" || shape.tool === "ellipse" || shape.tool === "mosaic") {
+    return normalizeShape({ ...shape, x: newFrame.x, y: newFrame.y, w: newFrame.w, h: newFrame.h });
+  }
+  if (shape.tool === "arrow" || shape.tool === "pen") {
+    const sx = oldFrame.w > 1e-6 ? newFrame.w / oldFrame.w : 1;
+    const sy = oldFrame.h > 1e-6 ? newFrame.h / oldFrame.h : 1;
+    const mapX = (x: number) => newFrame.x + (x - oldFrame.x) * sx;
+    const mapY = (y: number) => newFrame.y + (y - oldFrame.y) * sy;
+    if (shape.tool === "arrow") {
+      const x1 = mapX(shape.x);
+      const y1 = mapY(shape.y);
+      const x2 = mapX(shape.x + shape.w);
+      const y2 = mapY(shape.y + shape.h);
+      return { ...shape, x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+    }
+    const points = (shape.points ?? []).map((p) => ({ x: mapX(p.x), y: mapY(p.y) }));
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    return {
+      ...shape,
+      points,
+      x: xs.length ? Math.min(...xs) : shape.x,
+      y: ys.length ? Math.min(...ys) : shape.y,
+      w: xs.length ? Math.max(...xs) - Math.min(...xs) : shape.w,
+      h: ys.length ? Math.max(...ys) - Math.min(...ys) : shape.h,
+    };
+  }
+  return shape;
+}
+
+function drawShapeOverlay(
+  ctx: CanvasRenderingContext2D,
+  frame: ShapeBounds,
+  scale: number,
+  showHandles: boolean,
+) {
+  const line = 1.6 / Math.max(0.05, scale);
+  ctx.save();
+  ctx.strokeStyle = "#0a84ff";
+  ctx.lineWidth = line;
+  ctx.setLineDash([5 / scale, 4 / scale]);
+  ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
+  ctx.setLineDash([]);
+  if (showHandles) {
+    const size = 9 / Math.max(0.05, scale);
+    const half = size / 2;
+    const points: [number, number][] = [
+      [frame.x, frame.y],
+      [frame.x + frame.w / 2, frame.y],
+      [frame.x + frame.w, frame.y],
+      [frame.x + frame.w, frame.y + frame.h / 2],
+      [frame.x + frame.w, frame.y + frame.h],
+      [frame.x + frame.w / 2, frame.y + frame.h],
+      [frame.x, frame.y + frame.h],
+      [frame.x, frame.y + frame.h / 2],
+    ];
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0a84ff";
+    ctx.lineWidth = 1.6 / Math.max(0.05, scale);
+    for (const [px, py] of points) {
+      ctx.beginPath();
+      ctx.rect(px - half, py - half, size, size);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -175,7 +409,11 @@ function drawText(
   ctx.shadowBlur = 4;
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 1;
-  ctx.fillText(text, x, y);
+  const lines = text.split("\n");
+  const lineHeight = fontSize * 1.3;
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, y + i * lineHeight);
+  }
   ctx.restore();
 }
 
@@ -264,7 +502,6 @@ export function ImmersiveEditor({
   const [tool, setTool] = useState<Tool>("rect");
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(4);
-  const [textSize, setTextSize] = useState(DEFAULT_TEXT_SIZE);
   const [textFont, setTextFont] = useState(DEFAULT_FONT);
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [contentView, setContentView] = useState<ContentView | null>(null);
@@ -281,16 +518,21 @@ export function ImmersiveEditor({
   const [toolbarSize, setToolbarSize] = useState({ width: 720, height: 46 });
   const [scrollLaunch, setScrollLaunch] = useState<"auto" | "manual" | null>(null);
   const [longMask, setLongMask] = useState<LongMaskContext | null>(null);
+  const [shapeHover, setShapeHover] = useState<ShapeHit | null>(null);
+  const [shapeActive, setShapeActive] = useState<ShapeHit | null>(null);
+  const [shapeCursor, setShapeCursor] = useState<string | undefined>(undefined);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
   const shapesRef = useRef<Shape[]>([]);
   const redoRef = useRef<Shape[]>([]);
   const textEditRef = useRef<TextEditState | null>(null);
   const busyRef = useRef(false);
   const launchingRef = useRef(false);
+  const shapeDragRef = useRef<ShapeDragState | null>(null);
+  const scaleRef = useRef(1);
   const noticeTimerRef = useRef<number | null>(null);
   const viewRef = useRef<{
     view: ContentView;
@@ -381,13 +623,21 @@ export function ImmersiveEditor({
     setSpaceHeld(false);
     panDragRef.current = null;
     setTool("rect");
-    setTextSize(DEFAULT_TEXT_SIZE);
     setTextFont(DEFAULT_FONT);
     dragRef.current = null;
+    shapeDragRef.current = null;
+    setShapeHover(null);
+    setShapeActive(null);
+    setShapeCursor(undefined);
     launchingRef.current = false;
     setScrollLaunch(null);
     setLongMask(null);
   }, [recordId, imageData, applyShapes, applyRedo, setTextState]);
+
+  useEffect(() => {
+    setShapeHover(null);
+    setShapeCursor(undefined);
+  }, [tool]);
 
   useEffect(() => {
     if (!imageData) {
@@ -486,11 +736,31 @@ export function ImmersiveEditor({
     if (editing && editing.value.trim()) {
       drawText(ctx, editing.value, editing.x, editing.y, editing.color, editing.fontSize, editing.fontFamily);
     }
-  }, [image, shapes, draft, textEdit]);
+    const overlayHit = shapeActive ?? shapeHover;
+    if (overlayHit) {
+      const overlayShape = shapes[overlayHit.index];
+      if (overlayShape && !(editing && editing.index === overlayHit.index)) {
+        const measureForOverlay = (text: string, fontSize: number, fontFamily: string): number => {
+          ctx.save();
+          ctx.font = fontFor(fontSize, fontFamily);
+          const value = ctx.measureText(text).width;
+          ctx.restore();
+          return value;
+        };
+        const overlayFrame = shapeFrame(overlayShape, measureForOverlay);
+        drawShapeOverlay(ctx, overlayFrame, scaleRef.current, true);
+      }
+    }
+  }, [image, shapes, draft, textEdit, shapeHover, shapeActive]);
 
   useEffect(() => {
     redraw();
   }, [redraw, viewport.width, viewport.height]);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => redraw());
+    return () => cancelAnimationFrame(id);
+  }, [contentView, redraw]);
 
   // Signal the backend once the captured image has been drawn and presented,
   // so the picker/selector underneath can be dismissed without any flash.
@@ -706,6 +976,7 @@ export function ImmersiveEditor({
   const contentOffsetX = view.x - frameRect.x;
   const contentOffsetY = view.y - frameRect.y;
   viewRef.current = { view, frameRect, nativeW, nativeH };
+  scaleRef.current = displayScale;
 
   const x0 = Math.max(0, Math.min(viewport.width, frameRect.x));
   const y0 = Math.max(0, Math.min(viewport.height, frameRect.y));
@@ -821,20 +1092,164 @@ export function ImmersiveEditor({
     for (let i = list.length - 1; i >= 0; i--) {
       const shape = list[i];
       if (shape.tool !== "text" || !shape.text) continue;
-      const fs = resolveFontSize(shape);
-      const width = measureTextWidth(shape.text, fs, resolveFontFamily(shape));
-      const height = fs * 1.3;
+      const frame = shapeFrame(shape, measureTextWidth);
       const pad = 10;
       if (
-        point.x >= shape.x - pad &&
-        point.x <= shape.x + width + pad &&
-        point.y >= shape.y - pad &&
-        point.y <= shape.y + height + pad
+        point.x >= frame.x - pad &&
+        point.x <= frame.x + frame.w + pad &&
+        point.y >= frame.y - pad &&
+        point.y <= frame.y + frame.h + pad
       ) {
         return i;
       }
     }
     return null;
+  };
+
+  const frameOfShape = (shape: Shape): ShapeBounds => shapeFrame(shape, measureTextWidth);
+
+  const shapeNearStroke = (shape: Shape, point: Point, scale: number): boolean => {
+    const tolerance = Math.max(shape.size, 8 / Math.max(0.05, scale)) + shape.size / 2;
+    if (shape.tool === "arrow") {
+      return pointSegmentDistance(point.x, point.y, shape.x, shape.y, shape.x + shape.w, shape.y + shape.h) <= tolerance;
+    }
+    if (shape.tool === "pen" && shape.points && shape.points.length > 1) {
+      for (let i = 1; i < shape.points.length; i++) {
+        const a = shape.points[i - 1];
+        const b = shape.points[i];
+        if (pointSegmentDistance(point.x, point.y, a.x, a.y, b.x, b.y) <= tolerance) return true;
+      }
+    }
+    return false;
+  };
+
+  const hitShapeAt = (point: Point): ShapeHit | null => {
+    const scale = Math.max(0.05, scaleRef.current);
+    const list = shapesRef.current;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const shape = list[i];
+      const frame = frameOfShape(shape);
+      if (shape.tool === "text") {
+        const mode = hitShapeFrame(frame, point, scale, true);
+        if (!mode) continue;
+        return { index: i, mode };
+      }
+      const mode = hitShapeFrame(frame, point, scale, true);
+      if (!mode) continue;
+      if (mode === "move" && (shape.tool === "arrow" || shape.tool === "pen") && !shapeNearStroke(shape, point, scale)) {
+        continue;
+      }
+      return { index: i, mode };
+    }
+    return null;
+  };
+
+  const hitAtPoint = (point: Point): ShapeHit | null => {
+    if (tool === "text") {
+      const index = hitTestText(point);
+      if (index == null) return null;
+      const shape = shapesRef.current[index];
+      const mode = hitShapeFrame(frameOfShape(shape), point, Math.max(0.05, scaleRef.current), true);
+      return { index, mode: mode ?? "move" };
+    }
+    return hitShapeAt(point);
+  };
+
+  const updateShapeHover = (point: Point) => {
+    if (shapeDragRef.current || dragRef.current || panDragRef.current || textEditRef.current) return;
+    const hit = hitAtPoint(point);
+    setShapeHover((prev) => (prev?.index === hit?.index && prev?.mode === hit?.mode ? prev : hit));
+    setShapeCursor(hit ? cursorForMode(hit.mode) : undefined);
+  };
+
+  const clearShapeHover = () => {
+    setShapeHover((prev) => (prev ? null : prev));
+    setShapeCursor(undefined);
+  };
+
+  const beginShapeDrag = (
+    hit: ShapeHit,
+    point: Point,
+    event: ReactPointerEvent<HTMLCanvasElement>,
+    pendingTextEdit: boolean,
+  ) => {
+    if (textEditRef.current) commitTextEdit();
+    const source = shapesRef.current[hit.index];
+    if (!source) return;
+    const original: Shape = { ...source, points: source.points?.map((p) => ({ ...p })) };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    shapeDragRef.current = {
+      index: hit.index,
+      mode: hit.mode,
+      startPoint: point,
+      original,
+      frame: frameOfShape(original),
+      pendingTextEdit,
+      moved: false,
+    };
+    setShapeHover({ index: hit.index, mode: hit.mode });
+    setShapeActive({ index: hit.index, mode: hit.mode });
+    setShapeCursor(pendingTextEdit ? "move" : cursorForMode(hit.mode));
+  };
+
+  const applyShapeDrag = (point: Point) => {
+    const drag = shapeDragRef.current;
+    if (!drag || !image) return;
+    const scale = Math.max(0.05, scaleRef.current);
+    const dx = point.x - drag.startPoint.x;
+    const dy = point.y - drag.startPoint.y;
+    if (drag.pendingTextEdit && !drag.moved) {
+      if (Math.hypot(dx * scale, dy * scale) < 4) return;
+      drag.moved = true;
+    }
+    const maxW = image.naturalWidth;
+    const maxH = image.naturalHeight;
+    let nextShape: Shape;
+    if (drag.mode === "move") {
+      const clamped = movedShapeFrame(drag.frame, dx, dy, maxW, maxH);
+      nextShape = {
+        ...drag.original,
+        x: drag.original.x + clamped.dx,
+        y: drag.original.y + clamped.dy,
+      };
+      if (drag.original.tool === "pen" && drag.original.points) {
+        nextShape.points = drag.original.points.map((p) => ({ x: p.x + clamped.dx, y: p.y + clamped.dy }));
+      }
+    } else {
+      const minSize = Math.max(8, 14 / scale);
+      const nextFrame = resizeShapeFrame(drag.frame, drag.mode, dx, dy, minSize, minSize, maxW, maxH);
+      if (drag.original.tool === "text") {
+        // Text has no manual font-size controls: dragging an edge/corner scales
+        // the font so the text auto-fills the resized box.
+        const sx = drag.frame.w > 1e-6 ? nextFrame.w / drag.frame.w : 1;
+        const sy = drag.frame.h > 1e-6 ? nextFrame.h / drag.frame.h : 1;
+        const horizontal = drag.mode.includes("e") || drag.mode.includes("w");
+        const vertical = drag.mode.includes("n") || drag.mode.includes("s");
+        const bothAxes = horizontal && vertical;
+        let factor = bothAxes ? Math.min(sx, sy) : horizontal ? sx : sy;
+        factor = Math.max(0.15, Math.min(8, factor));
+        const baseFont = resolveFontSize(drag.original);
+        const fontSize = Math.max(8, Math.min(400, baseFont * factor));
+        const candidate: Shape = { ...drag.original, fontSize };
+        const rendered = shapeFrame(candidate, measureTextWidth);
+        let nx = drag.original.x;
+        let ny = drag.original.y;
+        if (drag.mode.includes("w")) nx = drag.frame.x + drag.frame.w - rendered.w;
+        if (drag.mode.includes("n")) ny = drag.frame.y + drag.frame.h - rendered.h;
+        nx = Math.min(Math.max(0, nx), Math.max(0, maxW - rendered.w));
+        ny = Math.min(Math.max(0, ny), Math.max(0, maxH - rendered.h));
+        nextShape = { ...candidate, x: nx, y: ny, w: 0, h: 0 };
+      } else {
+        nextShape = remapShape(drag.original, drag.frame, nextFrame);
+      }
+    }
+    const next = shapesRef.current.slice();
+    next[drag.index] = nextShape;
+    applyShapes(next);
   };
 
   const beginTextEdit = (point: Point, existingIndex: number | null) => {
@@ -845,7 +1260,6 @@ export function ImmersiveEditor({
       const fontSize = resolveFontSize(existing);
       const fontFamily = resolveFontFamily(existing);
       setColor(existing.color);
-      setTextSize(fontSize);
       setTextFont(fontFamily);
       setTextState({
         index: existingIndex,
@@ -865,7 +1279,7 @@ export function ImmersiveEditor({
         value: "",
         color,
         size,
-        fontSize: textSize,
+        fontSize: DEFAULT_TEXT_SIZE,
         fontFamily: textFont,
       });
     }
@@ -878,18 +1292,6 @@ export function ImmersiveEditor({
     const editing = textEditRef.current;
     if (editing) {
       const next = { ...editing, fontFamily };
-      textEditRef.current = next;
-      setTextEdit(next);
-    }
-  };
-
-  const adjustTextSize = (delta: number) => {
-    const base = textEditRef.current?.fontSize ?? textSize;
-    const fontSize = Math.min(MAX_TEXT_SIZE, Math.max(MIN_TEXT_SIZE, base + delta));
-    setTextSize(fontSize);
-    const editing = textEditRef.current;
-    if (editing) {
-      const next = { ...editing, fontSize };
       textEditRef.current = next;
       setTextEdit(next);
     }
@@ -913,13 +1315,29 @@ export function ImmersiveEditor({
     if (event.button !== 0) return;
     event.preventDefault();
     const point = toImagePoint(event);
+    if (textEditRef.current) commitTextEdit();
     if (tool === "text") {
-      if (textEditRef.current) commitTextEdit();
       const existingIndex = hitTestText(point);
-      beginTextEdit(point, existingIndex);
+      if (existingIndex != null) {
+        const existing = shapesRef.current[existingIndex];
+        const hitMode = hitShapeFrame(frameOfShape(existing), point, Math.max(0.05, scaleRef.current), true);
+        if (hitMode && hitMode !== "move") {
+          beginShapeDrag({ index: existingIndex, mode: hitMode }, point, event, false);
+          return;
+        }
+        // Drag moves the text; a click without movement opens the text editor.
+        beginShapeDrag({ index: existingIndex, mode: "move" }, point, event, true);
+        return;
+      }
+      beginTextEdit(point, null);
       return;
     }
-    if (textEditRef.current) commitTextEdit();
+    const hit = hitShapeAt(point);
+    if (hit) {
+      beginShapeDrag(hit, point, event, false);
+      return;
+    }
+    clearShapeHover();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { startX: point.x, startY: point.y };
     if (tool === "pen") {
@@ -944,9 +1362,16 @@ export function ImmersiveEditor({
       updatePan(event);
       return;
     }
+    if (shapeDragRef.current) {
+      applyShapeDrag(toImagePoint(event));
+      return;
+    }
     const drag = dragRef.current;
-    if (!drag || !draft) return;
     const point = toImagePoint(event);
+    if (!drag || !draft) {
+      if (!drag) updateShapeHover(point);
+      return;
+    }
     if (draft.tool === "pen") {
       const points = draft.points ?? [];
       const last = points[points.length - 1];
@@ -961,6 +1386,27 @@ export function ImmersiveEditor({
     if (panDragRef.current) {
       event.stopPropagation();
       finishPan(event);
+      return;
+    }
+    const shapeDrag = shapeDragRef.current;
+    if (shapeDrag) {
+      shapeDragRef.current = null;
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+      setShapeActive(null);
+      if (shapeDrag.pendingTextEdit && !shapeDrag.moved && event.type !== "pointercancel") {
+        setShapeHover(null);
+        setShapeCursor(undefined);
+        beginTextEdit(shapeDrag.startPoint, shapeDrag.index);
+      } else if (shapeDrag.pendingTextEdit && !shapeDrag.moved) {
+        setShapeHover(null);
+        setShapeCursor(undefined);
+      } else {
+        updateShapeHover(toImagePoint(event));
+      }
       return;
     }
     if (!dragRef.current) return;
@@ -1089,21 +1535,27 @@ export function ImmersiveEditor({
     }
   };
 
-  const activeFontSize = textEdit?.fontSize ?? textSize;
   const activeFontFamily = textEdit?.fontFamily ?? textFont;
   const activeFontLabel = FONTS.find((item) => item.value === activeFontFamily)?.label ?? "默认";
   const textInputStyle = textEdit
-    ? {
-        left: contentOffsetX + textEdit.x * displayScale,
-        top: contentOffsetY + textEdit.y * displayScale,
-        width: Math.max(72, measureTextWidth(textEdit.value || " ", textEdit.fontSize, textEdit.fontFamily) * displayScale + 26),
-        height: Math.max(20, Math.round(textEdit.fontSize * 1.35 * displayScale)),
-        fontSize: Math.max(12, textEdit.fontSize * displayScale),
-        lineHeight: Math.max(14, Math.round(textEdit.fontSize * 1.25 * displayScale)),
-        fontFamily: textEdit.fontFamily,
-        fontWeight: 600,
-        caretColor: textEdit.color === "#ffffff" ? "#0a84ff" : textEdit.color,
-      }
+    ? (() => {
+        const lines = textEdit.value.split("\n");
+        let maxLineWidth = 1;
+        for (const line of lines) {
+          maxLineWidth = Math.max(maxLineWidth, measureTextWidth(line || " ", textEdit.fontSize, textEdit.fontFamily));
+        }
+        return {
+          left: contentOffsetX + textEdit.x * displayScale,
+          top: contentOffsetY + textEdit.y * displayScale,
+          width: Math.max(72, maxLineWidth * displayScale + 26),
+          height: Math.max(20, Math.round(textEdit.fontSize * 1.3 * Math.max(1, lines.length) * displayScale + 10)),
+          fontSize: Math.max(12, textEdit.fontSize * displayScale),
+          lineHeight: Math.max(14, Math.round(textEdit.fontSize * 1.3 * displayScale)),
+          fontFamily: textEdit.fontFamily,
+          fontWeight: 600,
+          caretColor: textEdit.color === "#ffffff" ? "#0a84ff" : textEdit.color,
+        };
+      })()
     : undefined;
 
   const gap = 10;
@@ -1134,6 +1586,16 @@ export function ImmersiveEditor({
 
   const badgeInside = frameRect.y < 30;
   const busy = saving || copying;
+  const hintHit = shapeActive ?? shapeHover;
+  const hintShape = hintHit ? shapes[hintHit.index] : undefined;
+  const shapeHint =
+    hintHit && hintShape
+      ? hintShape.tool === "text"
+        ? "拖动移动 · 拖动边缘缩放文字"
+        : hintHit.mode === "move"
+          ? "拖动移动 · 拖动边缘缩放"
+          : "拖动边缘缩放 · 拖动内部移动"
+      : null;
 
   return (
     <div
@@ -1176,19 +1638,29 @@ export function ImmersiveEditor({
           <canvas
             ref={canvasRef}
             className={`immersive-canvas tool-${tool}`}
-            style={{ left: contentOffsetX, top: contentOffsetY, width: contentW, height: contentH }}
+            style={{
+              left: contentOffsetX,
+              top: contentOffsetY,
+              width: contentW,
+              height: contentH,
+              cursor: tool === "pan" || spaceHeld || panning ? undefined : shapeCursor,
+            }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={finishDraft}
             onPointerCancel={finishDraft}
+            onPointerLeave={() => {
+              if (!shapeDragRef.current && !dragRef.current && !panDragRef.current) clearShapeHover();
+            }}
             onDoubleClick={onDoubleClick}
           />
           {textEdit && textInputStyle ? (
-            <input
+            <textarea
               ref={textInputRef}
               className="shot-editor-text-input"
               style={textInputStyle}
               value={textEdit.value}
+              rows={Math.max(1, textEdit.value.split("\n").length)}
               spellCheck={false}
               aria-label="输入文字"
               onChange={(event) => {
@@ -1205,6 +1677,25 @@ export function ImmersiveEditor({
                   event.preventDefault();
                   event.stopPropagation();
                   cancelTextEdit();
+                } else if (event.key === "Enter" && event.altKey) {
+                  // Excel-style line break: Alt + Enter inserts a new line.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const el = event.currentTarget;
+                  const start = el.selectionStart ?? textEdit.value.length;
+                  const end = el.selectionEnd ?? start;
+                  const nextValue = `${textEdit.value.slice(0, start)}\n${textEdit.value.slice(end)}`;
+                  const next = { ...textEdit, value: nextValue };
+                  textEditRef.current = next;
+                  setTextEdit(next);
+                  requestAnimationFrame(() => {
+                    try {
+                      el.selectionStart = start + 1;
+                      el.selectionEnd = start + 1;
+                    } catch {
+                      // ignore
+                    }
+                  });
                 } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   commitTextEdit();
@@ -1307,25 +1798,6 @@ export function ImmersiveEditor({
                   </div>
                 ) : null}
               </div>
-              <div className="immersive-font-size">
-                <button
-                  type="button"
-                  title="减小字号"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => adjustTextSize(-4)}
-                >
-                  A-
-                </button>
-                <span className="immersive-font-size-value">{activeFontSize}px</span>
-                <button
-                  type="button"
-                  title="增大字号"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => adjustTextSize(4)}
-                >
-                  A+
-                </button>
-              </div>
             </div>
           </>
         ) : null}
@@ -1408,6 +1880,8 @@ export function ImmersiveEditor({
           </button>
         </div>
       ) : null}
+
+      {shapeHint ? <div className="immersive-shape-hint">{shapeHint}</div> : null}
 
       {notice ? <div className="immersive-notice">{notice}</div> : null}
     </div>

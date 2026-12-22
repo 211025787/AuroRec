@@ -378,6 +378,16 @@ pub fn start_long_screenshot(app: AppHandle, req: LongShotRequest) -> AppResult<
 }
 
 #[tauri::command]
+pub fn set_screenshot_viewer_screen(app: AppHandle, active: bool) -> AppResult<()> {
+    if active {
+        windowing::enter_viewer_fullscreen(&app);
+    } else {
+        windowing::leave_viewer_fullscreen(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn start_long_from_editor(app: AppHandle, mode: String) -> AppResult<()> {
     screenshot::start_long_from_editor(&app, mode.trim())
 }

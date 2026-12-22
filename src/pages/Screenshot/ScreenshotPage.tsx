@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   AppWindow,
   Camera,
   Clock,
   Crop,
+  Eye,
   FolderOpen,
   ImageDown,
+  Maximize2,
+  Minimize2,
   Monitor,
   MousePointer2,
   Pencil,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import { useAppResources } from "../../stores/appResourcesStore";
 import { useScreenshotStore, type ScreenshotTab } from "../../stores/screenshotStore";
@@ -22,9 +27,12 @@ import { Toggle } from "../../components/Toggle/Toggle";
 import { Select, type SelectOption } from "../../components/Select/Select";
 import { SegmentedControl, type SegmentedOption } from "../../components/SegmentedControl/SegmentedControl";
 import { WindowPicker } from "../../components/WindowPicker/WindowPicker";
+import type { ScreenshotRecord } from "../../types";
 import {
+  getScreenshotImage,
   openLongRegionSelector,
   openScreenshotRegionSelector,
+  setScreenshotViewerScreen,
   startLongScreenshot,
   takeScreenshot,
 } from "../../services/screenshot";
@@ -66,6 +74,34 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function waitForViewportStable(): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("resize", onResize);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const onResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(finish, 60);
+    };
+    window.addEventListener("resize", onResize);
+    timer = window.setTimeout(finish, 380);
+  });
+}
+
+function defaultViewerRect(): { x: number; y: number; w: number; h: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const w = Math.min(vw - 32, Math.max(640, Math.round(vw * 0.84)));
+  const h = Math.min(vh - 32, Math.max(460, Math.round(vh * 0.82)));
+  return { x: Math.round((vw - w) / 2), y: Math.round((vh - h) / 2), w, h };
+}
+
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -97,6 +133,14 @@ export function ScreenshotPage() {
   const [longMode, setLongMode] = useState<"auto" | "manual">("auto");
   const [longWindowId, setLongWindowId] = useState<number | null>(null);
   const [longBusy, setLongBusy] = useState(false);
+
+  const [viewing, setViewing] = useState<ScreenshotRecord | null>(null);
+  const [viewImage, setViewImage] = useState<string | null>(null);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [viewerRect, setViewerRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [viewerFullscreen, setViewerFullscreen] = useState(false);
+  const [viewerResizing, setViewerResizing] = useState(false);
+  const viewRequestRef = useRef(0);
 
   const mountedRef = useRef(true);
 
@@ -137,6 +181,95 @@ export function ScreenshotPage() {
     window: activeWindow ? activeWindow.title : "截取指定应用窗口",
     region: "在屏幕上框选任意区域",
   };
+
+  const handleViewRecord = async (record: ScreenshotRecord) => {
+    const requestId = viewRequestRef.current + 1;
+    viewRequestRef.current = requestId;
+    setViewing(record);
+    setViewerFullscreen(false);
+    setViewerRect(defaultViewerRect());
+    setViewImage(null);
+    setViewLoading(true);
+    try {
+      const data = await getScreenshotImage(record.id);
+      if (viewRequestRef.current === requestId) setViewImage(data);
+    } catch (error) {
+      if (viewRequestRef.current === requestId) {
+        toast(errorText(error), "error");
+        closeViewer();
+      }
+    } finally {
+      if (viewRequestRef.current === requestId) setViewLoading(false);
+    }
+    // Expand the app window to the whole monitor so the viewer dialog and its
+    // fullscreen mode can use the entire screen, not just the normal window.
+    try {
+      await setScreenshotViewerScreen(true);
+    } catch {
+      // keep viewer usable inside the normal window if this fails
+    }
+    await waitForViewportStable();
+    if (viewRequestRef.current === requestId) setViewerRect(defaultViewerRect());
+  };
+
+  const closeViewer = () => {
+    viewRequestRef.current += 1;
+    setViewing(null);
+    setViewImage(null);
+    setViewLoading(false);
+    setViewerFullscreen(false);
+    void setScreenshotViewerScreen(false).catch(() => {});
+  };
+
+  const startViewerResize = (direction: string, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (viewerFullscreen || !viewerRect) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const start = { x: event.clientX, y: event.clientY, rect: { ...viewerRect } };
+    const minW = 480;
+    const minH = 360;
+    setViewerResizing(true);
+    const onMove = (moveEvent: PointerEvent) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dx = moveEvent.clientX - start.x;
+      const dy = moveEvent.clientY - start.y;
+      let { x, y, w, h } = start.rect;
+      if (direction.includes("e")) w = Math.min(vw - x, Math.max(minW, start.rect.w + dx));
+      if (direction.includes("s")) h = Math.min(vh - y, Math.max(minH, start.rect.h + dy));
+      if (direction.includes("w")) {
+        const right = start.rect.x + start.rect.w;
+        w = Math.min(right, Math.max(minW, start.rect.w - dx));
+        x = right - w;
+      }
+      if (direction.includes("n")) {
+        const bottom = start.rect.y + start.rect.h;
+        h = Math.min(bottom, Math.max(minH, start.rect.h - dy));
+        y = bottom - h;
+      }
+      setViewerRect({ x, y, w, h });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      setViewerResizing(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  useEffect(() => {
+    if (!viewing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (viewerFullscreen) setViewerFullscreen(false);
+      else closeViewer();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const handleCapture = async () => {
     if (capturing) return;
@@ -459,7 +592,7 @@ export function ScreenshotPage() {
                 <Camera size={26} strokeWidth={1.7} />
               </div>
               <h3>还没有截图</h3>
-              <p>截图完成后会自动保存在这里，支持二次编辑、定位与删除。</p>
+              <p>截图完成后会自动保存在这里，支持查看、编辑、定位与删除。</p>
               <Button variant="primary" onClick={() => setTab("capture")}>
                 <Camera size={15} />
                 去截图
@@ -469,7 +602,7 @@ export function ScreenshotPage() {
             <div className="shots-grid">
               {records.map((record) => (
                 <div key={record.id} className="shot-card">
-                  <button type="button" className="shot-thumb-wrap" onClick={() => void openEditor(record)}>
+                  <button type="button" className="shot-thumb-wrap" onClick={() => void handleViewRecord(record)} title="查看截图">
                     {record.thumbnail ? (
                       <img className="shot-thumb" src={record.thumbnail} alt={record.filename} draggable={false} />
                     ) : (
@@ -481,8 +614,8 @@ export function ScreenshotPage() {
                       {record.kind === "long" ? "长图" : "截图"}
                     </span>
                     <span className="shot-thumb-hover">
-                      <Pencil size={15} />
-                      编辑
+                      <Eye size={15} />
+                      查看
                     </span>
                   </button>
                   <div className="shot-card-body">
@@ -493,7 +626,7 @@ export function ScreenshotPage() {
                       {formatTime(record.createdAt)} · {record.width}×{record.height} · {formatBytes(record.fileSize)}
                     </div>
                     <div className="shot-card-actions">
-                      <button type="button" title="编辑" onClick={() => void openEditor(record)}>
+                      <button type="button" title="编辑标注" onClick={() => void openEditor(record)}>
                         <Pencil size={14} />
                       </button>
                       <button type="button" title="在文件夹中定位" onClick={() => void revealFile(record.id)}>
@@ -512,6 +645,91 @@ export function ScreenshotPage() {
         </div>
       ) : null}
       </div>
+
+      {viewing ? (
+        <div
+          className="shot-viewer-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeViewer();
+          }}
+        >
+          <div
+            className={`shot-viewer-dialog ${viewerFullscreen ? "fullscreen" : ""} ${viewerResizing ? "resizing" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            style={
+              viewerFullscreen || !viewerRect
+                ? undefined
+                : { left: viewerRect.x, top: viewerRect.y, width: viewerRect.w, height: viewerRect.h }
+            }
+          >
+            <div className="shot-viewer-header">
+              <div className="shot-viewer-title" title={viewing.filename}>
+                {viewing.filename}
+              </div>
+              <div className="shot-viewer-head-actions">
+                <button
+                  type="button"
+                  className="icon-button"
+                  title={viewerFullscreen ? "退出全屏" : "全屏查看"}
+                  aria-label={viewerFullscreen ? "退出全屏" : "全屏查看"}
+                  onClick={() => setViewerFullscreen((value) => !value)}
+                >
+                  {viewerFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
+                <button type="button" className="icon-button" title="关闭" aria-label="关闭" onClick={closeViewer}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="shot-viewer-stage">
+              {viewLoading ? (
+                <span className="shot-view-loading">正在加载截图…</span>
+              ) : viewImage ? (
+                <img src={viewImage} alt={viewing.filename} draggable={false} />
+              ) : (
+                <Camera size={30} strokeWidth={1.6} />
+              )}
+            </div>
+            <div className="shot-viewer-footer">
+              <div className="shot-view-meta">
+                {viewing.kind === "long" ? "长图" : "截图"} · {formatTime(viewing.createdAt)} · {viewing.width}×{viewing.height} ·{" "}
+                {formatBytes(viewing.fileSize)}
+              </div>
+              <div className="shot-view-actions">
+                <Button variant="secondary" size="sm" onClick={() => void revealFile(viewing.id)}>
+                  <FolderOpen size={14} />
+                  定位文件
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const target = viewing;
+                    closeViewer();
+                    void openEditor(target);
+                  }}
+                >
+                  <Pencil size={14} />
+                  编辑标注
+                </Button>
+                <Button variant="primary" size="sm" onClick={closeViewer}>
+                  关闭
+                </Button>
+              </div>
+            </div>
+            {!viewerFullscreen
+              ? (["n", "s", "e", "w", "nw", "ne", "sw", "se"] as const).map((direction) => (
+                  <div
+                    key={direction}
+                    className={`shot-viewer-resize ${direction}`}
+                    onPointerDown={(event) => startViewerResize(direction, event)}
+                  />
+                ))
+              : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

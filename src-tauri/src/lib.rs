@@ -94,6 +94,7 @@ pub fn run() {
             commands::screenshot::open_screenshot_immersive,
             commands::screenshot::start_long_screenshot,
             commands::screenshot::start_long_from_editor,
+            commands::screenshot::set_screenshot_viewer_screen,
             commands::screenshot::long_screenshot_action,
             commands::screenshot::get_screenshots,
             commands::screenshot::get_screenshot_image,
@@ -224,7 +225,9 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Create the main window ourselves so `--autostart` launches stay hidden
     // in the tray without ever flashing a window; normal launches show it.
     let launched_autostart = std::env::args().any(|arg| arg == "--autostart");
-    crate::core::windowing::create_main_window(app, !launched_autostart)?;
+    if !launched_autostart {
+        crate::core::windowing::create_main_window(app, true)?;
+    }
 
     // Prepare auxiliary windows, tray and global shortcuts.
     startup_auxiliary(app, &settings);
