@@ -4901,11 +4901,12 @@ html[data-surface^="camera-"] #root {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 8px 24px 12px;
+  padding: 10px 10px 26px 12px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.58), transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.16s ease;
+  z-index: 14;
 }
 
 .camera-preview-root:hover .camera-preview-topbar {
@@ -4924,9 +4925,11 @@ html[data-surface^="camera-"] #root {
 }
 
 .camera-close-btn {
+  position: relative;
+  z-index: 16;
   pointer-events: auto;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -5009,4 +5012,358 @@ html[data-surface^="camera-"] #root {
   right: 0;
   bottom: 0;
   cursor: nwse-resize;
+}
+
+
+/* ================================================================== */
+/* Recorder page: compact Apple-style layout with fixed record dock    */
+/* ================================================================== */
+.content.page-recorder {
+  overflow: hidden;
+  padding: 34px 24px 8px;
+}
+
+.recorder-page {
+  height: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: none;
+}
+
+.recorder-page .page-header {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.recorder-page .page-title {
+  font-size: 23px;
+  letter-spacing: -0.025em;
+}
+
+.recorder-page .page-subtitle {
+  margin-top: 1px;
+  font-size: 12px;
+}
+
+.recorder-page .recorder-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 2px 3px;
+  margin: 0 -2px;
+  scrollbar-width: none;
+}
+
+.recorder-page .recorder-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.recorder-page .recorder-stack {
+  gap: 7px;
+}
+
+.recorder-page .card {
+  padding: 8px 12px;
+  border-radius: 16px;
+}
+
+.recorder-page .card-title {
+  margin-bottom: 6px;
+  font-size: 13.5px;
+}
+
+.recorder-page .card-title-hint {
+  font-size: 11px;
+}
+
+.recorder-page .mode-grid {
+  gap: 8px;
+}
+
+.recorder-page .mode-card {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 8px 10px;
+  min-height: 0;
+  border-radius: 12px;
+}
+
+.recorder-page .mode-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+.recorder-page .mode-name {
+  font-size: 13px;
+  align-self: end;
+  padding-right: 16px;
+}
+
+.recorder-page .mode-desc {
+  font-size: 10.5px;
+  align-self: start;
+}
+
+.recorder-page .mode-check {
+  top: 7px;
+  right: 7px;
+  width: 16px;
+  height: 16px;
+}
+
+.recorder-page .mode-detail {
+  margin-top: 6px;
+  padding-top: 6px;
+  min-height: 30px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow: visible;
+  position: relative;
+  z-index: 40;
+}
+
+.recorder-page .recorder-stack > .card:first-child {
+  position: relative;
+  z-index: 30;
+}
+
+.recorder-page .mode-detail-label {
+  font-size: 11.5px;
+}
+
+.recorder-page .mode-detail .select-trigger {
+  height: 28px;
+  font-size: 12px;
+}
+
+.recorder-page .recorder-mid {
+  gap: 8px;
+}
+
+.recorder-page .setting-row {
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.recorder-page .row-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+
+.recorder-page .row-title {
+  font-size: 12.5px;
+}
+
+.recorder-page .row-desc {
+  font-size: 10.8px;
+}
+
+.recorder-page .row-device .select-trigger {
+  height: 26px;
+  font-size: 11.5px;
+}
+
+.recorder-page .level-row {
+  padding-top: 4px;
+}
+
+.recorder-page .field-stack {
+  gap: 5px;
+}
+
+.recorder-page .field-row {
+  gap: 6px;
+}
+
+.recorder-page .section-label {
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.recorder-page .segmented {
+  padding: 2px;
+  border-radius: 9px;
+}
+
+.recorder-page .segmented-item {
+  height: 24px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+.recorder-page .mouse-card {
+  padding: 5px 10px;
+}
+
+.recorder-page .toggle-grid {
+  gap: 4px;
+}
+
+.recorder-page .toggle-cell {
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 10px;
+}
+
+.recorder-page .toggle-cell-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.recorder-page .toggle-cell-title {
+  font-size: 12.2px;
+}
+
+.recorder-page .toggle-cell-desc {
+  font-size: 10.5px;
+}
+
+.recorder-page .camera-panel {
+  margin-top: 6px;
+  padding-top: 7px;
+  gap: 6px;
+}
+
+.recorder-page .camera-option {
+  padding: 5px 10px 5px 7px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+.recorder-page .camera-panel-hint {
+  display: none;
+}
+
+.recorder-page .record-action {
+  flex-shrink: 0;
+  padding: 8px 0 2px;
+  gap: 4px;
+  background: linear-gradient(180deg, transparent, var(--bg) 38%);
+}
+
+.recorder-page .record-button {
+  min-width: 228px;
+  height: 42px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 650;
+  box-shadow: 0 8px 22px rgba(10, 132, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.recorder-page .record-hint {
+  font-size: 11px;
+}
+
+.recorder-page .record-hint kbd {
+  height: 18px;
+  min-width: 18px;
+  font-size: 10px;
+}
+
+
+/* Recorder redesign v2: balanced two-column Apple-style settings */
+.recorder-page .recorder-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px;
+  align-items: start;
+}
+
+.recorder-page .recorder-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+@media (max-width: 880px) {
+  .recorder-page .recorder-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.recorder-page .mouse-card {
+  padding: 4px 12px;
+}
+
+.recorder-page .toggle-grid {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.recorder-page .toggle-cell {
+  padding: 7px 2px;
+  border-radius: 0;
+  gap: 8px;
+}
+
+.recorder-page .toggle-cell + .toggle-cell {
+  border-top: 1px solid var(--divider);
+}
+
+.recorder-page .toggle-cell-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.recorder-page .toggle-cell-desc {
+  font-size: 10.8px;
+}
+
+.recorder-page .camera-options {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.recorder-page .camera-option {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 6px 9px 6px 7px;
+  border-color: transparent;
+  background: var(--input-bg);
+}
+
+.recorder-page .camera-option:hover {
+  background: var(--fill);
+}
+
+.recorder-page .camera-option.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.recorder-page .camera-panel-head {
+  margin-top: 1px;
+}
+
+.recorder-page .camera-panel-hint {
+  display: none;
+}
+
+.recorder-page .toggle-cell {
+  padding: 6px 2px;
+}
+
+.recorder-page .card-title {
+  letter-spacing: -0.01em;
+}
+
+
+.recorder-page .window-picker-menu {
+  max-height: min(390px, 46vh);
 }

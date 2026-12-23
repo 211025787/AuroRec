@@ -26,7 +26,7 @@ export default function App() {
       <div className="app-shell">
         <Sidebar />
         <TitleBar />
-        <main className="content" key={page}>
+        <main className={`content page-${page}`} key={page}>
           {page === "recorder" ? (
             <RecorderPage />
           ) : page === "screenshot" ? (

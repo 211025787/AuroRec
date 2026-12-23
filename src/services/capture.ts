@@ -13,6 +13,9 @@ export const getRegionContext = () => invoke<RegionContext>("get_region_context"
 export const setPendingRegion = (region: RegionSelectionRequest) =>
   invoke<RegionRect>("set_pending_region", { region });
 
+export const startRegionRecording = (region: RegionSelectionRequest) =>
+  invoke<void>("start_region_recording", { region });
+
 export const cancelRegionSelector = () => invoke<void>("cancel_region_selector");
 
 /** Show or hide the breathing border around the chosen target window.

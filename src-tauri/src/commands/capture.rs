@@ -6,7 +6,8 @@ use crate::core::event_manager::{emit_region_changed, emit_settings_changed};
 use crate::core::windowing;
 use crate::error::{AppError, AppResult};
 use crate::platform;
-use crate::state::{AppState, RegionContext};
+use crate::core::recording_manager::StartRecordingRequest;
+use crate::state::{AppState, RegionContext, RegionPurpose};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,6 +113,60 @@ pub async fn set_pending_region(app: AppHandle, region: RegionSelectionRequest) 
     emit_region_changed(&app, Some(global));
     windowing::close_region_selector(&app);
     Ok(global)
+}
+
+/// Confirm a recording region selection and immediately start recording, just
+/// like the global recording shortcut (floating toolbar appears right away).
+#[tauri::command]
+pub async fn start_region_recording(app: AppHandle, region: RegionSelectionRequest) -> AppResult<()> {
+    let state = app.state::<AppState>();
+    let context = state
+        .region_selector
+        .lock()
+        .clone()
+        .ok_or_else(|| AppError::msg("区域选择已失效，请重新框选"))?;
+    if context.purpose != RegionPurpose::Recording {
+        return Err(AppError::msg("当前区域选择并非录制模式"));
+    }
+    if let Some(monitor_id) = &region.monitor_id {
+        if monitor_id != &context.monitor_id {
+            return Err(AppError::msg("所选区域与显示器不匹配，请重新框选"));
+        }
+    }
+    let max_w = context.monitor_width as i32;
+    let max_h = context.monitor_height as i32;
+    let rel_x = region.x.clamp(0, (max_w - 2).max(0));
+    let rel_y = region.y.clamp(0, (max_h - 2).max(0));
+    let width = region.width.min((max_w - rel_x).max(0) as u32);
+    let height = region.height.min((max_h - rel_y).max(0) as u32);
+    if width < 16 || height < 16 {
+        return Err(AppError::msg("录制区域过小，请重新框选"));
+    }
+    let global = crate::config::RegionRect {
+        x: context.monitor_x + rel_x,
+        y: context.monitor_y + rel_y,
+        width,
+        height,
+    };
+    let updated = {
+        let mut settings = state.settings.write();
+        settings.recording.region = Some(global);
+        settings.recording.mode = crate::config::RecordMode::Region;
+        settings.recording.monitor_id = Some(context.monitor_id.clone());
+        settings.normalize();
+        settings.clone()
+    };
+    crate::commands::settings::persist_settings(&state, &updated)?;
+    emit_settings_changed(&app, &updated);
+    emit_region_changed(&app, Some(global));
+    windowing::dismiss_region_selector(&app);
+    let request = StartRecordingRequest::from_prefs(&updated.recording);
+    let manager = state.manager.clone();
+    if let Err(error) = manager.start(&app, request) {
+        windowing::show_main_window(&app);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Cancel the region selection (Esc / cancel button).

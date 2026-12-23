@@ -26,6 +26,7 @@ mod imp {
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
+    use crate::config::RegionRect;
     use crate::platform;
 
     /// Distance in physical pixels reserved around the target window for glow.
@@ -41,21 +42,26 @@ mod imp {
     /// Hide the overlay from screen capture APIs (it must never appear in videos).
     const EXCLUDE_FROM_CAPTURE: bool = true;
 
+    #[derive(Clone, Copy)]
+    enum HighlightTarget {
+        Window(i64),
+        /// Fixed screen rectangle in physical pixels (used while recording a
+        /// custom region so the user can see where recording is happening).
+        Region { x: i32, y: i32, w: u32, h: u32 },
+    }
+
     #[derive(Clone, Copy, Default)]
     struct HighlightCommand {
-        hwnd: Option<i64>,
+        target: Option<HighlightTarget>,
         restore_if_minimized: bool,
     }
 
     static HIGHLIGHT_TX: OnceLock<Mutex<Sender<HighlightCommand>>> = OnceLock::new();
 
-    /// Show (or move) the breathing border around `hwnd`, or hide it with `None`.
-    /// When `restore_if_minimized` is set the target window is restored first so
-    /// the border is visible right after the user picks it.
-    pub fn set_highlight_window(hwnd: Option<i64>, restore_if_minimized: bool) {
+    fn send_command(command: HighlightCommand, has_target: bool) {
         // Do not spawn the overlay worker / window when there is nothing to
         // highlight yet (avoids an idle helper window at app startup).
-        if HIGHLIGHT_TX.get().is_none() && hwnd.is_none() {
+        if HIGHLIGHT_TX.get().is_none() && !has_target {
             return;
         }
         let tx = HIGHLIGHT_TX.get_or_init(|| {
@@ -70,12 +76,36 @@ mod imp {
             Mutex::new(tx)
         });
         if let Ok(tx) = tx.lock() {
-            let _ = tx.send(HighlightCommand { hwnd, restore_if_minimized });
+            let _ = tx.send(command);
         }
     }
 
+    /// Show (or move) the breathing border around `hwnd`, or hide it with `None`.
+    /// When `restore_if_minimized` is set the target window is restored first so
+    /// the border is visible right after the user picks it.
+    pub fn set_highlight_window(hwnd: Option<i64>, restore_if_minimized: bool) {
+        send_command(
+            HighlightCommand {
+                target: hwnd.map(HighlightTarget::Window),
+                restore_if_minimized,
+            },
+            hwnd.is_some(),
+        );
+    }
+
+    /// Show (or hide with `None`) the breathing border around a fixed region rect.
+    pub fn set_highlight_region(rect: Option<RegionRect>) {
+        send_command(
+            HighlightCommand {
+                target: rect.map(|r| HighlightTarget::Region { x: r.x, y: r.y, w: r.width, h: r.height }),
+                restore_if_minimized: false,
+            },
+            rect.is_some(),
+        );
+    }
+
     pub fn clear_highlight() {
-        set_highlight_window(None, false);
+        send_command(HighlightCommand { target: None, restore_if_minimized: false }, false);
     }
 
     struct LayerSurface {
@@ -193,15 +223,15 @@ mod imp {
             return Err("GetDC failed".into());
         }
         let mut surface: Option<LayerSurface> = None;
-        let mut target: Option<i64> = None;
+        let mut target: Option<HighlightTarget> = None;
         let mut visible = false;
         let started = Instant::now();
 
-        let apply_command = |command: HighlightCommand, target: &mut Option<i64>| {
-            if let (Some(hwnd_value), true) = (command.hwnd, command.restore_if_minimized) {
+        let apply_command = |command: HighlightCommand, target: &mut Option<HighlightTarget>| {
+            if let (Some(HighlightTarget::Window(hwnd_value)), true) = (command.target, command.restore_if_minimized) {
                 platform::restore_window_if_minimized(hwnd_value);
             }
-            *target = command.hwnd;
+            *target = command.target;
         };
 
         loop {
@@ -244,46 +274,54 @@ mod imp {
                 }
             }
 
-            let Some(hwnd_value) = target else {
-                if visible {
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
+            let (x, y, w, h) = match target {
+                None => {
+                    if visible {
+                        unsafe {
+                            let _ = ShowWindow(hwnd, SW_HIDE);
+                        }
+                        visible = false;
                     }
-                    visible = false;
+                    continue;
                 }
-                continue;
-            };
-            let handle = HWND(hwnd_value as isize as *mut c_void);
-            let exists = unsafe { IsWindow(Some(handle)).as_bool() && IsWindowVisible(handle).as_bool() };
-            if !exists {
-                target = None;
-                if visible {
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
+                Some(HighlightTarget::Window(hwnd_value)) => {
+                    let handle = HWND(hwnd_value as isize as *mut c_void);
+                    let exists = unsafe { IsWindow(Some(handle)).as_bool() && IsWindowVisible(handle).as_bool() };
+                    if !exists {
+                        target = None;
+                        if visible {
+                            unsafe {
+                                let _ = ShowWindow(hwnd, SW_HIDE);
+                            }
+                            visible = false;
+                        }
+                        continue;
                     }
-                    visible = false;
-                }
-                continue;
-            }
-            // Keep tracking a minimized target: hide the border while it is
-            // minimized and bring it back automatically once restored.
-            if unsafe { IsIconic(handle).as_bool() } {
-                if visible {
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    // Keep tracking a minimized target: hide the border while it is
+                    // minimized and bring it back automatically once restored.
+                    if unsafe { IsIconic(handle).as_bool() } {
+                        if visible {
+                            unsafe {
+                                let _ = ShowWindow(hwnd, SW_HIDE);
+                            }
+                            visible = false;
+                        }
+                        continue;
                     }
-                    visible = false;
-                }
-                continue;
-            }
-            let Some((x, y, w, h)) = platform::window_frame(hwnd_value) else {
-                if visible {
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    match platform::window_frame(hwnd_value) {
+                        Some(frame) => frame,
+                        None => {
+                            if visible {
+                                unsafe {
+                                    let _ = ShowWindow(hwnd, SW_HIDE);
+                                }
+                                visible = false;
+                            }
+                            continue;
+                        }
                     }
-                    visible = false;
                 }
-                continue;
+                Some(HighlightTarget::Region { x, y, w, h }) => (x, y, w, h),
             };
             if w < 8 || h < 8 {
                 if visible {
@@ -472,7 +510,9 @@ mod imp {
     /// Highlighting is currently Windows-only.
     pub fn set_highlight_window(_hwnd: Option<i64>, _restore_if_minimized: bool) {}
 
+    pub fn set_highlight_region(_rect: Option<crate::config::RegionRect>) {}
+
     pub fn clear_highlight() {}
 }
 
-pub use imp::{clear_highlight, set_highlight_window};
+pub use imp::{clear_highlight, set_highlight_region, set_highlight_window};

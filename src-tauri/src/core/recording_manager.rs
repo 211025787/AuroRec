@@ -224,8 +224,12 @@ impl RecordingManager {
                 }
             }
         }
+        let region_highlight = if req.mode == RecordMode::Region { req.region } else { None };
         match self.start_pipeline(app, req) {
             Ok(mut session) => {
+                if let Some(region) = region_highlight {
+                    crate::core::highlight::set_highlight_region(Some(region));
+                }
                 session.topmost_hwnd = promoted_topmost;
                 if let Some(hwnd) = target_window {
                     // Re-assert after pipeline setup and keep enforcing topmost while
@@ -258,6 +262,7 @@ impl RecordingManager {
                 Ok(view)
             }
             Err(error) => {
+                crate::core::highlight::clear_highlight();
                 if let Some(hwnd) = promoted_topmost {
                     crate::platform::set_window_topmost(hwnd, false);
                 }
@@ -579,6 +584,7 @@ impl RecordingManager {
     ) -> RecordingStateView {
         active.stop.store(true, Ordering::Release);
         active.store.set_paused(false);
+        crate::core::highlight::clear_highlight();
         if let Some(handle) = active.supervisor.take() {
             let _ = handle.join();
         }

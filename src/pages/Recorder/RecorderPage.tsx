@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   Check,
   Mic,
@@ -246,6 +247,27 @@ export function RecorderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings !== null]);
 
+  // When a floating camera window is closed by the user, uncheck that camera
+  // (and turn off camera mode if no cameras remain selected).
+  useEffect(() => {
+    const pending = listen<{ label: string; deviceId: string; name: string }>("camera://window-closed", (event) => {
+      const state = useSettingsStore.getState().settings;
+      if (!state || !state.recording.cameraEnabled) return;
+      const current = state.recording.cameraDevices ?? [];
+      const next = current.filter((id) => id !== event.payload.deviceId);
+      if (next.length === current.length) return;
+      if (next.length === 0) {
+        updateRecording({ cameraDevices: next, cameraEnabled: false }, { flush: true });
+      } else {
+        updateRecording({ cameraDevices: next }, { flush: true });
+      }
+    });
+    return () => {
+      void pending.then((unlisten) => unlisten());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (completion) {
     return <CompletionView record={completion} onAgain={dismissCompletion} />;
   }
@@ -349,7 +371,7 @@ export function RecorderPage() {
   const shortcutKeys = splitAccelerator(settings.shortcuts.toggleRecording);
 
   return (
-    <div className="page anim-page">
+    <div className="page anim-page recorder-page">
       <header className="page-header">
         <div>
           <h1 className="page-title">开始录制</h1>
@@ -367,7 +389,8 @@ export function RecorderPage() {
         </div>
       </header>
 
-      <div className="recorder-stack">
+      <div className="recorder-scroll">
+        <div className="recorder-stack">
         <Card>
           <CardTitle hint="自动记住上次选择">录制范围</CardTitle>
           <SourceSelector
@@ -378,7 +401,8 @@ export function RecorderPage() {
           />
         </Card>
 
-        <div className="recorder-mid">
+        <div className="recorder-main-grid">
+          <div className="recorder-col">
           <Card>
             <CardTitle>音频</CardTitle>
             <div className="setting-rows">
@@ -495,8 +519,9 @@ export function RecorderPage() {
               </div>
             </div>
           </Card>
-        </div>
+          </div>
 
+          <div className="recorder-col">
         <Card>
           <CardTitle hint="可多选，每个摄像头独立悬浮窗，可拖动与缩放">摄像头</CardTitle>
           <div className="setting-rows">
@@ -617,8 +642,12 @@ export function RecorderPage() {
             </div>
           </div>
         </Card>
+          </div>
+        </div>
+        </div>
+      </div>
 
-        <div className="record-action">
+      <div className="record-action">
           <Button variant="primary" size="xl" className="record-button" onClick={() => void handleStart()}>
             <span className="record-dot" aria-hidden="true" />
             开始录制
@@ -633,7 +662,6 @@ export function RecorderPage() {
             ))}
             可随时开始或停止录制
           </p>
-        </div>
       </div>
     </div>
   );

@@ -1030,6 +1030,7 @@ pub fn on_recording_started(app: &AppHandle) {
 /// Called after recording stops (success, failure or fatal): hide toolbar and
 /// bring the main window back so the completion page can be shown.
 pub fn on_recording_ended(app: &AppHandle) {
+    crate::core::highlight::clear_highlight();
     if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
         let _ = toolbar.destroy();
     }

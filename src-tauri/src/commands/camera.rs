@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::windowing;
 use crate::error::{AppError, AppResult};
@@ -106,6 +106,24 @@ pub async fn sync_camera_windows(app: AppHandle, devices: Vec<CameraWindowReques
             );
         }
         windowing::create_camera_window(&app, &device.label, &name, index)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn close_camera_window(app: AppHandle, label: String) -> AppResult<()> {
+    if !valid_label(&label) {
+        return Err(AppError::msg("无效的摄像头窗口标识"));
+    }
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.destroy();
+    }
+    let removed = app.state::<AppState>().camera_previews.lock().remove(&label);
+    if let Some(ctx) = removed {
+        let _ = app.emit(
+            "camera://window-closed",
+            serde_json::json!({ "label": ctx.label, "deviceId": ctx.device_id, "name": ctx.name }),
+        );
     }
     Ok(())
 }

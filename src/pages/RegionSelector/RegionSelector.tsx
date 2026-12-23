@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Check, X } from "lucide-react";
 import type { RegionContext, LongMaskContext } from "../../types";
-import { cancelRegionSelector, getRegionContext, setPendingRegion } from "../../services/capture";
+import { cancelRegionSelector, getRegionContext, setPendingRegion, startRegionRecording } from "../../services/capture";
 import { confirmLongRegion, confirmScreenshotRegion } from "../../services/screenshot";
 import { errorText } from "../../utils/errors";
 import { EVENTS } from "../../services/events";
@@ -190,6 +190,10 @@ export function RegionSelector() {
           await confirmScreenshotRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
         } else if (ctx.purpose === "longregion") {
           await confirmLongRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
+        } else if (ctx.purpose === "recording") {
+          // Release-to-start: selecting the region immediately starts recording
+          // and shows the same floating recording toolbar as the shortcut.
+          await startRegionRecording({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
         } else {
           await setPendingRegion({ monitorId: ctx.monitorId, x: physX, y: physY, width: physW, height: physH });
         }
@@ -355,7 +359,7 @@ export function RegionSelector() {
   }, []);
 
   useEffect(() => {
-    const autoConfirm = ctx?.purpose === "screenshot" || ctx?.purpose === "longregion";
+    const autoConfirm = ctx?.purpose === "screenshot" || ctx?.purpose === "longregion" || ctx?.purpose === "recording";
     if (!autoConfirm || !sel || dragRef.current || confirming || autoConfirmStartedRef.current) return;
     autoConfirmStartedRef.current = true;
     void confirmSelection(sel);
@@ -374,6 +378,7 @@ export function RegionSelector() {
     );
   }
 
+  const showRecordBar: boolean = Boolean((window as unknown as { __auroShowRecordBar?: boolean }).__auroShowRecordBar);
   const activeRatioLabel = ratio ? RATIOS.find((item) => item.value === ratio)?.label ?? "" : "";
 
   return (
@@ -399,13 +404,13 @@ export function RegionSelector() {
               ? "拖动鼠标框选截图区域，松开即截图"
               : ctx?.purpose === "longregion"
                 ? "拖动鼠标框选长截图区域，松开后直接开始滚动截取"
-                : "拖动鼠标框选录制区域"}
+                : "拖动鼠标框选录制区域，松开后立即开始录制"}
           </span>
           <span style={{ opacity: 0.45 }}>·</span>
           <span>
             {ctx?.purpose === "recording" || !ctx ? (
               <>
-                按 <kbd>Esc</kbd> 取消
+                按 <kbd>Esc</kbd> 或右键取消
               </>
             ) : (
               "右键取消"
@@ -414,7 +419,7 @@ export function RegionSelector() {
         </div>
       ) : (
         <>
-          {ctx?.purpose === "recording" ? (
+          {ctx?.purpose === "recording" && showRecordBar ? (
           <div className="region-bar" onPointerDown={(event) => event.stopPropagation()}>
             <div className="region-bar-group">
               {RATIOS.map((item) => (

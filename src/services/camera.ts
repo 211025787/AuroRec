@@ -22,6 +22,8 @@ export const syncCameraWindows = (devices: CameraWindowRequest[]) =>
 
 export const closeCameraWindows = () => invoke<void>("close_camera_windows");
 
+export const closeCameraWindow = (label: string) => invoke<void>("close_camera_window", { label });
+
 export const getCameraPreviewContext = (label: string) =>
   invoke<CameraPreviewInfo>("get_camera_preview_context", { label });
 

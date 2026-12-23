@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { VideoOff, X } from "lucide-react";
-import { getCameraPreviewContext, type CameraPreviewInfo } from "../../services/camera";
+import { closeCameraWindow, getCameraPreviewContext, type CameraPreviewInfo } from "../../services/camera";
 import { errorText } from "../../utils/errors";
 
 type ResizeDir = "North" | "South" | "East" | "West" | "NorthWest" | "NorthEast" | "SouthWest" | "SouthEast";
@@ -113,10 +113,15 @@ export function CameraPreview() {
           className="camera-close-btn"
           title="关闭摄像头窗口"
           aria-label="关闭摄像头窗口"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
+          onPointerDown={(event) => {
+            event.preventDefault();
             event.stopPropagation();
-            void winRef.current.close().catch(() => {});
+          }}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void closeCameraWindow(winRef.current.label).catch(() => {});
           }}
         >
           <X size={14} />
