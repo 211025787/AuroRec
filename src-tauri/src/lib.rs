@@ -106,6 +106,11 @@ pub fn run() {
             commands::camera::close_camera_window,
             commands::camera::close_camera_windows,
             commands::camera::get_camera_preview_context,
+            commands::watermark::get_watermark_context,
+            commands::watermark::sync_watermark_overlay,
+            commands::watermark::set_watermark_interactive,
+            commands::watermark::update_watermark_rotation,
+            commands::watermark::save_watermark_geometry,
             commands::screenshot::long_screenshot_action,
             commands::screenshot::get_screenshots,
             commands::screenshot::get_screenshot_image,
@@ -222,6 +227,7 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         overlay_state: Mutex::new(None),
         last_completion: Mutex::new(None),
         camera_previews: Mutex::new(std::collections::HashMap::new()),
+        watermark: Mutex::new(None),
     });
 
     if !loaded {

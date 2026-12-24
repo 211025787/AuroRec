@@ -36,6 +36,20 @@ export interface RecordingPrefs {
   mouseTrail: boolean;
   cameraEnabled: boolean;
   cameraDevices: string[];
+  watermarkEnabled: boolean;
+  watermarkType: "text" | "draw" | "image";
+  watermarkDraw: string;
+  watermarkImage: string;
+  watermarkImageWidth: number;
+  watermarkImageHeight: number;
+  watermarkText: string;
+  watermarkColor: string;
+  watermarkOpacity: number;
+  watermarkFont: string;
+  watermarkFontSize: number;
+  watermarkX: number;
+  watermarkY: number;
+  watermarkRotation: number;
 }
 
 export interface ShortcutSettings {

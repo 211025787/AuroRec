@@ -161,6 +161,27 @@ pub struct RecordingPrefs {
     pub camera_enabled: bool,
     /// Browser device ids of the selected camera devices.
     pub camera_devices: Vec<String>,
+    /// Show a customizable watermark on screen (live preview + recording).
+    pub watermark_enabled: bool,
+    /// "text" | "draw" | "image"
+    pub watermark_type: String,
+    /// PNG data URL for hand-drawn watermarks.
+    pub watermark_draw: String,
+    /// PNG/JPEG data URL for uploaded image watermarks.
+    pub watermark_image: String,
+    /// Display size (logical px) of drawn / image watermark.
+    pub watermark_image_width: f64,
+    pub watermark_image_height: f64,
+    pub watermark_text: String,
+    pub watermark_color: String,
+    pub watermark_opacity: f32,
+    pub watermark_font: String,
+    pub watermark_font_size: f32,
+    /// Normalized center position (0..1) relative to the target monitor.
+    pub watermark_x: f64,
+    pub watermark_y: f64,
+    /// Rotation in degrees.
+    pub watermark_rotation: f64,
 }
 
 impl Default for RecordingPrefs {
@@ -183,6 +204,20 @@ impl Default for RecordingPrefs {
             mouse_trail: false,
             camera_enabled: false,
             camera_devices: Vec::new(),
+            watermark_enabled: false,
+            watermark_type: "text".to_string(),
+            watermark_draw: String::new(),
+            watermark_image: String::new(),
+            watermark_image_width: 0.0,
+            watermark_image_height: 0.0,
+            watermark_text: "AuroRec".to_string(),
+            watermark_color: "#ffffff".to_string(),
+            watermark_opacity: 0.65,
+            watermark_font: "-apple-system, \"Segoe UI\", \"Microsoft YaHei\", sans-serif".to_string(),
+            watermark_font_size: 28.0,
+            watermark_x: 0.82,
+            watermark_y: 0.86,
+            watermark_rotation: 0.0,
         }
     }
 }
@@ -197,6 +232,47 @@ impl RecordingPrefs {
             if !region.is_valid() {
                 self.region = None;
             }
+        }
+        if !matches!(self.watermark_type.as_str(), "text" | "draw" | "image") {
+            self.watermark_type = "text".to_string();
+        }
+        if self.watermark_image_width.is_nan() || self.watermark_image_width < 0.0 {
+            self.watermark_image_width = 0.0;
+        }
+        if self.watermark_image_height.is_nan() || self.watermark_image_height < 0.0 {
+            self.watermark_image_height = 0.0;
+        }
+        self.watermark_image_width = self.watermark_image_width.clamp(0.0, 900.0);
+        self.watermark_image_height = self.watermark_image_height.clamp(0.0, 700.0);
+        self.watermark_text = self.watermark_text.chars().take(120).collect();
+        if self.watermark_opacity.is_nan() {
+            self.watermark_opacity = 0.65;
+        }
+        self.watermark_opacity = self.watermark_opacity.clamp(0.05, 1.0);
+        if self.watermark_font_size.is_nan() || self.watermark_font_size < 8.0 {
+            self.watermark_font_size = 28.0;
+        }
+        self.watermark_font_size = self.watermark_font_size.clamp(8.0, 160.0);
+        if self.watermark_x.is_nan() {
+            self.watermark_x = 0.82;
+        }
+        if self.watermark_y.is_nan() {
+            self.watermark_y = 0.86;
+        }
+        self.watermark_x = self.watermark_x.clamp(0.0, 1.0);
+        self.watermark_y = self.watermark_y.clamp(0.0, 1.0);
+        if self.watermark_rotation.is_nan() {
+            self.watermark_rotation = 0.0;
+        }
+        self.watermark_rotation = self.watermark_rotation.rem_euclid(360.0);
+        if self.watermark_rotation > 180.0 {
+            self.watermark_rotation -= 360.0;
+        }
+        if self.watermark_color.trim().is_empty() {
+            self.watermark_color = "#ffffff".to_string();
+        }
+        if self.watermark_font.trim().is_empty() {
+            self.watermark_font = "-apple-system, \"Segoe UI\", \"Microsoft YaHei\", sans-serif".to_string();
         }
     }
 }

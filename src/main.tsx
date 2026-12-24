@@ -10,6 +10,7 @@ import { LongShotMask } from "./components/LongShotMask/LongShotMask";
 import { LongPreview } from "./components/LongPreview/LongPreview";
 import { ImmersiveEditor } from "./pages/ImmersiveEditor/ImmersiveEditor";
 import { CameraPreview } from "./pages/CameraPreview/CameraPreview";
+import { WatermarkOverlay } from "./pages/WatermarkOverlay/WatermarkOverlay";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/animations.css";
@@ -29,7 +30,13 @@ document.documentElement.dataset.surface = label;
 const container = document.getElementById("root")!;
 const root = ReactDOM.createRoot(container);
 
-if (label.startsWith("camera-")) {
+if (label === "watermark-overlay") {
+  root.render(
+    <React.StrictMode>
+      <WatermarkOverlay />
+    </React.StrictMode>,
+  );
+} else if (label.startsWith("camera-")) {
   root.render(
     <React.StrictMode>
       <CameraPreview />

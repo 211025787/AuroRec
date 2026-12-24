@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webv
 
 use crate::error::{AppError, AppResult};
 use crate::platform;
-use crate::config::RegionRect;
+use crate::config::{RecordingPrefs, RegionRect};
 use crate::state::{
     AppState, EditorWindowRestore, LongMaskContext, RegionPurpose, RegionSelectorContext, ScreenshotPickerContext,
 };
@@ -26,6 +26,7 @@ pub const SCREENSHOT_PICKER_LABEL: &str = "shot-picker";
 pub const LONG_MASK_LABEL: &str = "long-mask";
 pub const LONG_PREVIEW_LABEL: &str = "long-preview";
 pub const IMMERSIVE_LABEL: &str = "shot-immersive";
+pub const WATERMARK_LABEL: &str = "watermark-overlay";
 
 const LONG_PREVIEW_WIDTH: f64 = 236.0;
 const LONG_PREVIEW_HEIGHT: f64 = 500.0;
@@ -187,6 +188,7 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
         }
     }
     close_all_camera_windows(app);
+    hide_watermark_window(app);
     if let Some(state) = app.try_state::<AppState>() {
         *state.region_selector.lock() = None;
         *state.screenshot_picker.lock() = None;
@@ -195,6 +197,406 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
         *state.immersive.lock() = None;
         *state.overlay_state.lock() = None;
     }
+}
+
+fn normalize_watermark_rotation(rotation: f64) -> f64 {
+    if !rotation.is_finite() {
+        return 0.0;
+    }
+    let mut value = rotation.rem_euclid(360.0);
+    if value > 180.0 {
+        value -= 360.0;
+    }
+    value
+}
+
+fn watermark_base_size(prefs: &RecordingPrefs) -> (f64, f64) {
+    if prefs.watermark_type == "draw" {
+        let (width, height) = if prefs.watermark_draw.is_empty() {
+            (180.0, 80.0)
+        } else {
+            (240.0, 96.0)
+        };
+        return (width + 56.0, height + 64.0);
+    }
+    if prefs.watermark_type == "image" {
+        let width = if prefs.watermark_image.is_empty() {
+            180.0
+        } else {
+            prefs.watermark_image_width.clamp(32.0, 900.0)
+        };
+        let height = if prefs.watermark_image.is_empty() {
+            80.0
+        } else {
+            prefs.watermark_image_height.clamp(24.0, 700.0)
+        };
+        return (width + 56.0, height + 64.0);
+    }
+    let font_size = prefs.watermark_font_size.clamp(8.0, 160.0) as f64;
+    let mut text_w = 0.0;
+    for ch in prefs.watermark_text.trim().chars() {
+        text_w += if ch.is_ascii() { font_size * 0.62 } else { font_size * 1.02 };
+    }
+    let base_w = text_w.max(font_size * 2.0) + 64.0;
+    let base_h = font_size * 1.7 + 64.0;
+    (base_w, base_h)
+}
+
+fn watermark_rotated_size(base_w: f64, base_h: f64, rotation_deg: f64) -> (f64, f64) {
+    let rad = rotation_deg.to_radians();
+    let c = rad.cos().abs();
+    let s = rad.sin().abs();
+    ((base_w * c + base_h * s).ceil(), (base_w * s + base_h * c).ceil())
+}
+
+fn watermark_pixel_bounds(monitor: &platform::MonitorInfo, prefs: &RecordingPrefs) -> (f64, f64, i32, i32, i32, i32) {
+    let scale = monitor.scale_factor.max(0.5);
+    let rotation = normalize_watermark_rotation(prefs.watermark_rotation);
+    let (base_w, base_h) = watermark_base_size(prefs);
+    let (logical_w, logical_h) = watermark_rotated_size(base_w, base_h, rotation);
+    let physical_w = (logical_w * scale).round().clamp(80.0, 1800.0) as i32;
+    let physical_h = (logical_h * scale).round().clamp(60.0, 1400.0) as i32;
+    let center_x = monitor.x as f64 + monitor.width as f64 * prefs.watermark_x.clamp(0.0, 1.0);
+    let center_y = monitor.y as f64 + monitor.height as f64 * prefs.watermark_y.clamp(0.0, 1.0);
+    let half_w = physical_w as f64 / 2.0;
+    let half_h = physical_h as f64 / 2.0;
+    let min_cx = monitor.x as f64 + half_w;
+    let max_cx = (monitor.x as f64 + monitor.width as f64 - half_w).max(min_cx);
+    let min_cy = monitor.y as f64 + half_h;
+    let max_cy = (monitor.y as f64 + monitor.height as f64 - half_h).max(min_cy);
+    let cx = center_x.clamp(min_cx, max_cx);
+    let cy = center_y.clamp(min_cy, max_cy);
+    (cx, cy, physical_w, physical_h, (cx - half_w).round() as i32, (cy - half_h).round() as i32)
+}
+
+static WATERMARK_WATCHER_STOP: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> =
+    std::sync::Mutex::new(None);
+static WATERMARK_HOLD_INTERACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn stop_watermark_watcher() {
+    if let Ok(mut guard) = WATERMARK_WATCHER_STOP.lock() {
+        if let Some(stop) = guard.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+    WATERMARK_HOLD_INTERACTIVE.store(false, Ordering::Relaxed);
+}
+
+fn watermark_hit_test(
+    prefs: &RecordingPrefs,
+    rotation: f64,
+    scale: f64,
+    wx: f64,
+    wy: f64,
+    ww: f64,
+    wh: f64,
+    cx: f64,
+    cy: f64,
+) -> bool {
+    let scale = scale.max(0.5);
+    let center_x = wx + ww / 2.0;
+    let center_y = wy + wh / 2.0;
+    let dx = (cx - center_x) / scale;
+    let dy = (cy - center_y) / scale;
+    let rad = rotation.to_radians();
+    let (sin_r, cos_r) = rad.sin_cos();
+    let lx = dx * cos_r + dy * sin_r;
+    let ly = -dx * sin_r + dy * cos_r;
+    let (stage_w, stage_h) = if prefs.watermark_type == "image" {
+        if prefs.watermark_image.is_empty() {
+            (110.0, 34.0)
+        } else {
+            (prefs.watermark_image_width.clamp(32.0, 900.0), prefs.watermark_image_height.clamp(24.0, 700.0))
+        }
+    } else if prefs.watermark_type == "draw" {
+        if prefs.watermark_draw.is_empty() {
+            (110.0, 34.0)
+        } else {
+            (240.0, 96.0)
+        }
+    } else {
+        let fs = prefs.watermark_font_size.clamp(8.0, 160.0) as f64;
+        let text = if prefs.watermark_text.trim().is_empty() { "AuroRec" } else { prefs.watermark_text.trim() };
+        let mut text_w = 0.0;
+        for ch in text.chars() {
+            text_w += if ch.is_ascii() { fs * 0.62 } else { fs * 1.02 };
+        }
+        (text_w.max(fs * 2.0) + 28.0, fs * 1.3 + 16.0)
+    };
+    let pad = 8.0;
+    if lx.abs() <= stage_w / 2.0 + pad && ly.abs() <= stage_h / 2.0 + pad {
+        return true;
+    }
+    let handle_x = stage_w / 2.0 + 3.0;
+    let handle_y = -stage_h / 2.0 - 15.0;
+    let hdx = lx - handle_x;
+    let hdy = ly - handle_y;
+    hdx * hdx + hdy * hdy <= 24.0 * 24.0
+}
+
+fn start_watermark_watcher(app: &AppHandle) {
+    stop_watermark_watcher();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Ok(mut guard) = WATERMARK_WATCHER_STOP.lock() {
+        *guard = Some(stop.clone());
+    }
+    let app_clone = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("aurorec-watermark-input".into())
+        .spawn(move || {
+            let mut last_ignore = true;
+            while !stop.load(Ordering::Relaxed) {
+                let Some(window) = app_clone.get_webview_window(WATERMARK_LABEL) else {
+                    break;
+                };
+                let hold = WATERMARK_HOLD_INTERACTIVE.load(Ordering::Relaxed);
+                let inside = if hold {
+                    true
+                } else {
+                    (|| -> Option<bool> {
+                        let state = app_clone.try_state::<AppState>()?;
+                        let ctx = state.watermark.lock().clone()?;
+                        let prefs = state.settings.read().recording.clone();
+                        let hwnd = window.hwnd().ok()?;
+                        let (wx, wy, ww, wh) = platform::window_outer_rect(hwnd.0 as isize as i64)?;
+                        let (cx, cy) = platform::cursor_position()?;
+                        Some(watermark_hit_test(
+                            &prefs,
+                            ctx.rotation,
+                            ctx.scale_factor,
+                            wx as f64,
+                            wy as f64,
+                            ww as f64,
+                            wh as f64,
+                            cx as f64,
+                            cy as f64,
+                        ))
+                    })()
+                    .unwrap_or(false)
+                };
+                let ignore = !inside;
+                if ignore != last_ignore {
+                    last_ignore = ignore;
+                    let _ = window.set_ignore_cursor_events(ignore);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+        });
+}
+
+pub fn set_watermark_interactive(active: bool) {
+    WATERMARK_HOLD_INTERACTIVE.store(active, Ordering::Relaxed);
+}
+
+/// Ensure the floating watermark window matches the current watermark settings.
+/// If the window already exists (live preview or active recording), it is kept
+/// alive and only resized around its current center; otherwise it is created at
+/// the saved normalized position. The window is intentionally NOT excluded from
+/// capture so the watermark appears in fullscreen/region recordings.
+pub fn ensure_watermark_window(app: &AppHandle) -> bool {
+    let Some(state) = app.try_state::<AppState>() else {
+        return false;
+    };
+    let prefs = state.settings.read().recording.clone();
+    if !prefs.watermark_enabled {
+        hide_watermark_window(app);
+        return false;
+    }
+    let monitor = platform::find_monitor(prefs.monitor_id.as_deref()).or_else(|| platform::find_monitor(None));
+    let Some(monitor) = monitor else {
+        return false;
+    };
+    if let Some(window) = app.get_webview_window(WATERMARK_LABEL) {
+        let rotation = state
+            .watermark
+            .lock()
+            .as_ref()
+            .map(|ctx| ctx.rotation)
+            .unwrap_or(prefs.watermark_rotation);
+        let scale = monitor.scale_factor.max(0.5);
+        let (base_w, base_h) = watermark_base_size(&prefs);
+        let (logical_w, logical_h) = watermark_rotated_size(base_w, base_h, rotation);
+        let physical_w = ((logical_w * scale).round() as u32).clamp(80, 1800);
+        let physical_h = ((logical_h * scale).round() as u32).clamp(60, 1400);
+        let (old_pos, old_size) = match (window.outer_position(), window.inner_size()) {
+            (Ok(pos), Ok(size)) => (pos, size),
+            _ => return true,
+        };
+        // Keep the current center; only resize if needed.
+        if old_size.width != physical_w || old_size.height != physical_h {
+            let center_x = old_pos.x as f64 + old_size.width as f64 / 2.0;
+            let center_y = old_pos.y as f64 + old_size.height as f64 / 2.0;
+            let half_w = physical_w as f64 / 2.0;
+            let half_h = physical_h as f64 / 2.0;
+            let min_cx = monitor.x as f64 + half_w;
+            let max_cx = (monitor.x as f64 + monitor.width as f64 - half_w).max(min_cx);
+            let min_cy = monitor.y as f64 + half_h;
+            let max_cy = (monitor.y as f64 + monitor.height as f64 - half_h).max(min_cy);
+            let cx = center_x.clamp(min_cx, max_cx);
+            let cy = center_y.clamp(min_cy, max_cy);
+            let _ = window.set_size(PhysicalSize::new(physical_w, physical_h));
+            let _ = window.set_position(PhysicalPosition::new((cx - half_w).round() as i32, (cy - half_h).round() as i32));
+        }
+        if let Some(ctx) = state.watermark.lock().as_mut() {
+            ctx.rotation = rotation;
+            ctx.scale_factor = scale;
+            ctx.monitor_x = monitor.x;
+            ctx.monitor_y = monitor.y;
+            ctx.monitor_width = monitor.width;
+            ctx.monitor_height = monitor.height;
+        } else {
+            *state.watermark.lock() = Some(crate::state::WatermarkContext {
+                rotation,
+                scale_factor: scale,
+                monitor_x: monitor.x,
+                monitor_y: monitor.y,
+                monitor_width: monitor.width,
+                monitor_height: monitor.height,
+            });
+        }
+        if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+        }
+        let watcher_missing = WATERMARK_WATCHER_STOP.lock().map(|guard| guard.is_none()).unwrap_or(true);
+        if watcher_missing {
+            let _ = window.set_ignore_cursor_events(true);
+            start_watermark_watcher(app);
+        }
+        return true;
+    }
+    let (cx, cy, physical_w, physical_h, x, y) = watermark_pixel_bounds(&monitor, &prefs);
+    let _ = (cx, cy);
+    let scale = monitor.scale_factor.max(0.5);
+    *state.watermark.lock() = Some(crate::state::WatermarkContext {
+        rotation: normalize_watermark_rotation(prefs.watermark_rotation),
+        scale_factor: scale,
+        monitor_x: monitor.x,
+        monitor_y: monitor.y,
+        monitor_width: monitor.width,
+        monitor_height: monitor.height,
+    });
+    let builder = WebviewWindowBuilder::new(app, WATERMARK_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 水印")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
+        .inner_size(physical_w as f64 / scale, physical_h as f64 / scale)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false)
+        .visible(false);
+    match builder.build() {
+        Ok(window) => {
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+            let _ = window.show();
+            let _ = window.set_ignore_cursor_events(true);
+            start_watermark_watcher(app);
+            true
+        }
+        Err(error) => {
+            tracing::warn!("failed to create watermark overlay window: {error}");
+            *state.watermark.lock() = None;
+            false
+        }
+    }
+}
+
+pub fn hide_watermark_window(app: &AppHandle) {
+    stop_watermark_watcher();
+    if let Some(window) = app.get_webview_window(WATERMARK_LABEL) {
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.watermark.lock() = None;
+    }
+}
+
+/// Live rotation update: keeps the window center fixed and resizes the
+/// transparent overlay to the rotated bounding box so the watermark never clips.
+pub fn update_watermark_rotation(app: &AppHandle, rotation_deg: f64) {
+    let Some(window) = app.get_webview_window(WATERMARK_LABEL) else {
+        return;
+    };
+    let rotation = normalize_watermark_rotation(rotation_deg);
+    let (prefs, ctx_opt) = {
+        let state = app.state::<AppState>();
+        let prefs = state.settings.read().recording.clone();
+        let ctx = state.watermark.lock().clone();
+        (prefs, ctx)
+    };
+    let Some(mut ctx) = ctx_opt else {
+        return;
+    };
+    let Ok(old_pos) = window.outer_position() else {
+        return;
+    };
+    let Ok(old_size) = window.inner_size() else {
+        return;
+    };
+    let center_x = old_pos.x as f64 + old_size.width as f64 / 2.0;
+    let center_y = old_pos.y as f64 + old_size.height as f64 / 2.0;
+    let scale = ctx.scale_factor.max(0.5);
+    let (base_w, base_h) = watermark_base_size(&prefs);
+    let (logical_w, logical_h) = watermark_rotated_size(base_w, base_h, rotation);
+    let physical_w = (logical_w * scale).round().clamp(80.0, 1800.0) as u32;
+    let physical_h = (logical_h * scale).round().clamp(60.0, 1400.0) as u32;
+    let half_w = physical_w as f64 / 2.0;
+    let half_h = physical_h as f64 / 2.0;
+    let min_cx = ctx.monitor_x as f64 + half_w;
+    let max_cx = (ctx.monitor_x as f64 + ctx.monitor_width as f64 - half_w).max(min_cx);
+    let min_cy = ctx.monitor_y as f64 + half_h;
+    let max_cy = (ctx.monitor_y as f64 + ctx.monitor_height as f64 - half_h).max(min_cy);
+    let cx = center_x.clamp(min_cx, max_cx);
+    let cy = center_y.clamp(min_cy, max_cy);
+    let _ = window.set_size(PhysicalSize::new(physical_w, physical_h));
+    let _ = window.set_position(PhysicalPosition::new((cx - half_w).round() as i32, (cy - half_h).round() as i32));
+    ctx.rotation = rotation;
+    if let Some(ctx_ref) = app.state::<AppState>().watermark.lock().as_mut() {
+        *ctx_ref = ctx;
+    }
+}
+
+/// Persist the watermark's normalized center position and (optionally) rotation
+/// into recording settings after the user drags / rotates the overlay.
+pub fn save_watermark_geometry(app: &AppHandle, rotation: Option<f64>) -> AppResult<()> {
+    let Some(window) = app.get_webview_window(WATERMARK_LABEL) else {
+        return Ok(());
+    };
+    let state = app.state::<AppState>();
+    let Some(mut ctx) = state.watermark.lock().clone() else {
+        return Ok(());
+    };
+    let Ok(pos) = window.outer_position() else {
+        return Ok(());
+    };
+    let Ok(size) = window.inner_size() else {
+        return Ok(());
+    };
+    let center_x = pos.x as f64 + size.width as f64 / 2.0;
+    let center_y = pos.y as f64 + size.height as f64 / 2.0;
+    let nx = ((center_x - ctx.monitor_x as f64) / ctx.monitor_width.max(1) as f64).clamp(0.0, 1.0);
+    let ny = ((center_y - ctx.monitor_y as f64) / ctx.monitor_height.max(1) as f64).clamp(0.0, 1.0);
+    if let Some(rot) = rotation {
+        ctx.rotation = normalize_watermark_rotation(rot);
+    }
+    let updated = {
+        let mut settings = state.settings.write();
+        settings.recording.watermark_x = nx;
+        settings.recording.watermark_y = ny;
+        settings.recording.watermark_rotation = ctx.rotation;
+        settings.normalize();
+        settings.clone()
+    };
+    crate::commands::settings::persist_settings(&state, &updated)?;
+    crate::core::event_manager::emit_settings_changed(app, &updated);
+    if let Some(ctx_ref) = state.watermark.lock().as_mut() {
+        ctx_ref.rotation = ctx.rotation;
+    }
+    Ok(())
 }
 
 /// Close every floating camera preview window and release their device state.

@@ -61,6 +61,18 @@ pub struct StartRecordingRequest {
     pub click_effect: bool,
     #[serde(default)]
     pub mouse_trail: bool,
+    #[serde(default)]
+    pub watermark_enabled: bool,
+    #[serde(default)]
+    pub watermark_text: String,
+    #[serde(default)]
+    pub watermark_color: String,
+    #[serde(default)]
+    pub watermark_opacity: f32,
+    #[serde(default)]
+    pub watermark_font: String,
+    #[serde(default)]
+    pub watermark_font_size: f32,
 }
 
 impl StartRecordingRequest {
@@ -81,6 +93,12 @@ impl StartRecordingRequest {
             show_cursor: prefs.show_cursor,
             click_effect: prefs.click_effect,
             mouse_trail: prefs.mouse_trail,
+            watermark_enabled: prefs.watermark_enabled,
+            watermark_text: prefs.watermark_text.clone(),
+            watermark_color: prefs.watermark_color.clone(),
+            watermark_opacity: prefs.watermark_opacity,
+            watermark_font: prefs.watermark_font.clone(),
+            watermark_font_size: prefs.watermark_font_size,
         }
     }
 }
@@ -230,6 +248,7 @@ impl RecordingManager {
                 if let Some(region) = region_highlight {
                     crate::core::highlight::set_highlight_region(Some(region));
                 }
+                windowing::ensure_watermark_window(app);
                 session.topmost_hwnd = promoted_topmost;
                 if let Some(hwnd) = target_window {
                     // Re-assert after pipeline setup and keep enforcing topmost while

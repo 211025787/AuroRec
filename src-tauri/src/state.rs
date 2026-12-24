@@ -99,6 +99,17 @@ pub struct LongMaskContext {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WatermarkContext {
+    pub rotation: f64,
+    pub scale_factor: f64,
+    pub monitor_x: i32,
+    pub monitor_y: i32,
+    pub monitor_width: u32,
+    pub monitor_height: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CameraPreviewContext {
     pub label: String,
     pub device_id: String,
@@ -167,4 +178,6 @@ pub struct AppState {
     pub last_completion: Mutex<Option<crate::storage::RecordingRecord>>,
     /// Device info for each floating camera preview window (keyed by window label).
     pub camera_previews: Mutex<HashMap<String, CameraPreviewContext>>,
+    /// Live watermark overlay state while a recording is active.
+    pub watermark: Mutex<Option<WatermarkContext>>,
 }

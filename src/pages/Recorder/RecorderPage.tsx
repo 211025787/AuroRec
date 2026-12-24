@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Check,
+  Droplets,
+  ImagePlus,
   Mic,
   MousePointer2,
   MousePointerClick,
@@ -19,6 +21,9 @@ import { useUiStore, toast } from "../../stores/uiStore";
 import { openRegionSelector, setWindowHighlight } from "../../services/capture";
 import { setMicMonitor } from "../../services/audio";
 import { cameraWindowLabel, listCameraDevices, syncCameraWindows, type CameraDeviceInfo, type CameraWindowRequest } from "../../services/camera";
+import { syncWatermarkOverlay } from "../../services/watermark";
+import { WatermarkDrawPad } from "../../components/WatermarkDrawPad/WatermarkDrawPad";
+import { WatermarkColorPanel } from "../../components/WatermarkColorPanel/WatermarkColorPanel";
 import { errorText } from "../../utils/errors";
 import { splitAccelerator } from "../../utils/format";
 import { Card, CardTitle } from "../../components/Card/Card";
@@ -47,6 +52,27 @@ const FPS_OPTIONS: SegmentedOption<number>[] = [
   { value: 60, label: "60" },
   { value: 120, label: "120" },
 ];
+
+const DEFAULT_WATERMARK_FONT = '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+const WATERMARK_FONTS: { label: string; value: string }[] = [
+  { label: "默认", value: DEFAULT_WATERMARK_FONT },
+  { label: "微软雅黑", value: '"Microsoft YaHei", "PingFang SC", sans-serif' },
+  { label: "宋体", value: '"SimSun", "Songti SC", serif' },
+  { label: "黑体", value: '"SimHei", "Heiti SC", sans-serif' },
+  { label: "楷体", value: '"KaiTi", "STKaiti", serif' },
+  { label: "Segoe UI", value: '"Segoe UI", sans-serif' },
+  { label: "Arial", value: "Arial, Helvetica, sans-serif" },
+  { label: "Times New Roman", value: '"Times New Roman", Times, serif' },
+  { label: "Consolas", value: 'Consolas, "Courier New", monospace' },
+];
+
+const WATERMARK_TYPE_OPTIONS: SegmentedOption<"text" | "draw" | "image">[] = [
+  { value: "text", label: "文字" },
+  { value: "draw", label: "手绘" },
+  { value: "image", label: "图片" },
+];
+
+const WATERMARK_FONT_OPTIONS = WATERMARK_FONTS.map((item) => ({ value: item.value, label: item.label }));
 
 const QUALITY_OPTIONS: SegmentedOption<QualityPreset>[] = [
   { value: "smooth", label: "流畅" },
@@ -91,6 +117,9 @@ export function RecorderPage() {
 
   const [cameraDevices, setCameraDevices] = useState<CameraDeviceInfo[]>([]);
   const [cameraLoading, setCameraLoading] = useState(false);
+  const [drawBrushSize, setDrawBrushSize] = useState(6);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const watermarkFileRef = useRef<HTMLInputElement>(null);
 
   const busy =
     view.state === "preparing" || view.state === "recording" || view.state === "paused" || view.state === "stopping";
@@ -247,6 +276,47 @@ export function RecorderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings !== null]);
 
+  // Live desktop watermark preview: whenever watermark settings change, sync the
+  // floating overlay immediately (creating it when enabled, closing when off).
+  useEffect(() => {
+    if (!settings || !prefs) return;
+    const payload = {
+      enabled: prefs.watermarkEnabled,
+      watermarkType: prefs.watermarkType ?? "text",
+      draw: prefs.watermarkDraw ?? "",
+      image: prefs.watermarkImage ?? "",
+      imageWidth: prefs.watermarkImageWidth ?? 0,
+      imageHeight: prefs.watermarkImageHeight ?? 0,
+      text: prefs.watermarkText ?? "",
+      color: prefs.watermarkColor ?? "#ffffff",
+      opacity: prefs.watermarkOpacity ?? 0.65,
+      font: prefs.watermarkFont ?? DEFAULT_WATERMARK_FONT,
+      fontSize: prefs.watermarkFontSize ?? 28,
+    };
+    if (!payload.enabled) {
+      void syncWatermarkOverlay(payload).catch(() => {});
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void syncWatermarkOverlay(payload).catch(() => {});
+    }, 55);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    settings !== null,
+    prefs?.watermarkEnabled,
+    prefs?.watermarkType,
+    prefs?.watermarkDraw,
+    prefs?.watermarkImage,
+    prefs?.watermarkImageWidth,
+    prefs?.watermarkImageHeight,
+    prefs?.watermarkText,
+    prefs?.watermarkColor,
+    prefs?.watermarkOpacity,
+    prefs?.watermarkFont,
+    prefs?.watermarkFontSize,
+  ]);
+
   // When a floating camera window is closed by the user, uncheck that camera
   // (and turn off camera mode if no cameras remain selected).
   useEffect(() => {
@@ -326,6 +396,9 @@ export function RecorderPage() {
     const monitors = useAppResources.getState().sources.monitors;
     const targetMonitor = prefs.monitorId ?? monitors.find((m) => m.isPrimary)?.id ?? null;
     try {
+      // Persist any debounced settings (watermark, audio, etc.) before the
+      // main WebView is destroyed by the region overlay / auto-start.
+      await flushSettings();
       await openRegionSelector(targetMonitor);
     } catch (error) {
       toast(errorText(error), "error");
@@ -366,6 +439,59 @@ export function RecorderPage() {
     } finally {
       setCameraLoading(false);
     }
+  };
+
+  const handleWatermarkImageFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast("请选择图片文件", "warning");
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      toast("图片过大，请选择 12MB 以内的图片", "warning");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => {
+        const maxW = 280;
+        const maxH = 190;
+        let width = image.naturalWidth || 220;
+        let height = image.naturalHeight || 120;
+        const factor = Math.min(1, maxW / Math.max(1, width), maxH / Math.max(1, height));
+        width = Math.max(24, Math.round(width * factor));
+        height = Math.max(24, Math.round(height * factor));
+        const scale = 2;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        let dataUrl = "";
+        try {
+          dataUrl = canvas.toDataURL("image/png");
+          if (dataUrl.length > 2_200_000) {
+            dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          }
+        } catch {
+          dataUrl = String(reader.result ?? "");
+        }
+        updateRecording({
+          watermarkType: "image",
+          watermarkImage: dataUrl,
+          watermarkImageWidth: width,
+          watermarkImageHeight: height,
+        });
+      };
+      image.onerror = () => toast("无法读取该图片", "error");
+      image.src = String(reader.result ?? "");
+    };
+    reader.onerror = () => toast("读取图片失败", "error");
+    reader.readAsDataURL(file);
   };
 
   const shortcutKeys = splitAccelerator(settings.shortcuts.toggleRecording);
@@ -592,6 +718,263 @@ export function RecorderPage() {
               <p className="camera-panel-hint">
                 悬浮窗可直接按住拖动位置，拖拽四边或四角调整大小；悬浮窗画面会随屏幕录制一并录入。
               </p>
+            </div>
+          ) : null}
+        </Card>
+
+        <Card>
+          <CardTitle hint="桌面实时预览">水印</CardTitle>
+          <div className="setting-rows">
+            <div className="setting-row">
+              <div className={`row-icon ${prefs.watermarkEnabled ? "enabled" : ""}`}>
+                <Droplets size={17} strokeWidth={1.8} />
+              </div>
+              <div className="row-main">
+                <span className="row-title">水印</span>
+                <span className="row-desc">
+                  {prefs.watermarkEnabled
+                    ? "已显示在桌面，可直接拖动和旋转，录制时自动录入"
+                    : "开启后立即在桌面显示，实时预览效果"}
+                </span>
+              </div>
+              <div className="row-control">
+                <Toggle
+                  checked={prefs.watermarkEnabled}
+                  onChange={(checked) => updateRecording({ watermarkEnabled: checked }, { flush: true })}
+                  ariaLabel="水印"
+                />
+              </div>
+            </div>
+          </div>
+          {prefs.watermarkEnabled ? (
+            <div className="watermark-panel">
+              <SegmentedControl
+                full
+                options={WATERMARK_TYPE_OPTIONS}
+                value={prefs.watermarkType ?? "text"}
+                onChange={(value) => {
+                  setColorPickerOpen(false);
+                  updateRecording({ watermarkType: value });
+                }}
+              />
+              {prefs.watermarkType === "text" ? (
+                <>
+                  <div className="watermark-preview">
+                    <span
+                      style={{
+                        color: prefs.watermarkColor,
+                        opacity: prefs.watermarkOpacity,
+                        fontFamily: prefs.watermarkFont,
+                        fontSize: `${Math.min(32, Math.max(12, prefs.watermarkFontSize * 0.7))}px`,
+                      }}
+                    >
+                      {prefs.watermarkText.trim() || "水印文字"}
+                    </span>
+                  </div>
+                  <input
+                    className="watermark-text-input"
+                    value={prefs.watermarkText}
+                    maxLength={80}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="输入水印文字"
+                    aria-label="水印文字"
+                    onChange={(event) => updateRecording({ watermarkText: event.target.value })}
+                  />
+                  <div className="watermark-row">
+                    <div className="watermark-field watermark-color-field">
+                      <span>颜色</span>
+                      <button
+                        type="button"
+                        className={`watermark-color-trigger ${colorPickerOpen ? "open" : ""}`}
+                        aria-label="水印颜色"
+                        aria-expanded={colorPickerOpen}
+                        onClick={() => setColorPickerOpen((open) => !open)}
+                      >
+                        <span className="watermark-color-swatch" style={{ background: prefs.watermarkColor }} />
+                        <span className="watermark-color-hex">{prefs.watermarkColor.toUpperCase()}</span>
+                      </button>
+                    </div>
+                    <div className="watermark-field watermark-font-field">
+                      <span>字体</span>
+                      <Select
+                        small
+                        className="block watermark-font-select"
+                        value={
+                          WATERMARK_FONTS.some((item) => item.value === prefs.watermarkFont)
+                            ? prefs.watermarkFont
+                            : DEFAULT_WATERMARK_FONT
+                        }
+                        options={WATERMARK_FONT_OPTIONS}
+                        onChange={(value) => updateRecording({ watermarkFont: value })}
+                      />
+                    </div>
+                  </div>
+                  {colorPickerOpen ? (
+                    <WatermarkColorPanel
+                      value={prefs.watermarkColor}
+                      onChange={(value) => updateRecording({ watermarkColor: value })}
+                    />
+                  ) : null}
+                  <div className="watermark-row">
+                    <div className="watermark-field watermark-slider-field">
+                      <span>
+                        大小 <b>{Math.round(prefs.watermarkFontSize)}</b>
+                      </span>
+                      <input
+                        type="range"
+                        min={12}
+                        max={96}
+                        step={1}
+                        value={prefs.watermarkFontSize}
+                        aria-label="水印大小"
+                        onChange={(event) => updateRecording({ watermarkFontSize: Number(event.target.value) })}
+                      />
+                    </div>
+                    <div className="watermark-field watermark-slider-field">
+                      <span>
+                        透明度 <b>{Math.round(prefs.watermarkOpacity * 100)}%</b>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={prefs.watermarkOpacity}
+                        aria-label="水印透明度"
+                        onChange={(event) => updateRecording({ watermarkOpacity: Number(event.target.value) })}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
+              {prefs.watermarkType === "draw" ? (
+                <>
+                  <div className="watermark-draw-pad">
+                    <WatermarkDrawPad
+                      color={prefs.watermarkColor}
+                      brushSize={drawBrushSize}
+                      value={prefs.watermarkDraw ?? ""}
+                      onChange={(dataUrl) => updateRecording({ watermarkDraw: dataUrl })}
+                    />
+                  </div>
+                  <div className="watermark-row">
+                    <div className="watermark-field watermark-color-field">
+                      <span>画笔颜色</span>
+                      <button
+                        type="button"
+                        className={`watermark-color-trigger ${colorPickerOpen ? "open" : ""}`}
+                        aria-label="水印颜色"
+                        aria-expanded={colorPickerOpen}
+                        onClick={() => setColorPickerOpen((open) => !open)}
+                      >
+                        <span className="watermark-color-swatch" style={{ background: prefs.watermarkColor }} />
+                        <span className="watermark-color-hex">{prefs.watermarkColor.toUpperCase()}</span>
+                      </button>
+                    </div>
+                    <div className="watermark-field watermark-slider-field">
+                      <span>
+                        画笔大小 <b>{drawBrushSize}</b>
+                      </span>
+                      <input
+                        type="range"
+                        min={2}
+                        max={24}
+                        step={1}
+                        value={drawBrushSize}
+                        aria-label="画笔大小"
+                        onChange={(event) => setDrawBrushSize(Number(event.target.value))}
+                      />
+                    </div>
+                  </div>
+                  {colorPickerOpen ? (
+                    <WatermarkColorPanel
+                      value={prefs.watermarkColor}
+                      onChange={(value) => updateRecording({ watermarkColor: value })}
+                    />
+                  ) : null}
+                  <div className="watermark-row watermark-row-actions">
+                    <div className="watermark-field watermark-slider-field">
+                      <span>
+                        透明度 <b>{Math.round(prefs.watermarkOpacity * 100)}%</b>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={prefs.watermarkOpacity}
+                        aria-label="水印透明度"
+                        onChange={(event) => updateRecording({ watermarkOpacity: Number(event.target.value) })}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="watermark-clear-btn"
+                      onClick={() => updateRecording({ watermarkDraw: "" })}
+                    >
+                      清除重画
+                    </button>
+                  </div>
+                </>
+              ) : null}
+              {prefs.watermarkType === "image" ? (
+                <>
+                  <div className="watermark-image-panel">
+                    {prefs.watermarkImage ? (
+                      <img src={prefs.watermarkImage} alt="图片水印预览" draggable={false} />
+                    ) : (
+                      <div className="watermark-image-empty">
+                        <ImagePlus size={20} strokeWidth={1.7} />
+                        <span>选择一张图片作为水印</span>
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    ref={watermarkFileRef}
+                    type="file"
+                    accept="image/*"
+                    className="watermark-file-input"
+                    onChange={handleWatermarkImageFile}
+                  />
+                  <div className="watermark-row watermark-row-actions">
+                    <button
+                      type="button"
+                      className="watermark-upload-btn"
+                      onClick={() => watermarkFileRef.current?.click()}
+                    >
+                      <ImagePlus size={14} />
+                      {prefs.watermarkImage ? "更换图片" : "选择图片"}
+                    </button>
+                    {prefs.watermarkImage ? (
+                      <button
+                        type="button"
+                        className="watermark-clear-btn"
+                        onClick={() => updateRecording({ watermarkImage: "" })}
+                      >
+                        移除图片
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                  <div className="watermark-field watermark-slider-field">
+                    <span>
+                      透明度 <b>{Math.round(prefs.watermarkOpacity * 100)}%</b>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={prefs.watermarkOpacity}
+                      aria-label="水印透明度"
+                      onChange={(event) => updateRecording({ watermarkOpacity: Number(event.target.value) })}
+                    />
+                  </div>
+                </>
+              ) : null}
+              <p className="watermark-panel-hint">直接在桌面上拖动水印可移动位置，悬浮后拖动蓝色圆点旋转</p>
             </div>
           ) : null}
         </Card>
