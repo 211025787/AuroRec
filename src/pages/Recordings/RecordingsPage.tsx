@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Film, FolderOpen, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Film, FolderOpen, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
 import type { RecordingRecord } from "../../types";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useUiStore, toast } from "../../stores/uiStore";
-import { deleteRecording, openRecording, renameRecording, revealRecording } from "../../services/library";
+import { deleteRecordings, openRecording, renameRecording, revealRecording } from "../../services/library";
 import { formatBytes, formatDateTime, formatDuration } from "../../utils/format";
 import { errorText } from "../../utils/errors";
 import { Button } from "../../components/Button/Button";
@@ -18,8 +18,10 @@ export function RecordingsPage() {
 
   const [preview, setPreview] = useState<RecordingRecord | null>(null);
   const [renameTarget, setRenameTarget] = useState<RecordingRecord | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<RecordingRecord | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<RecordingRecord[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const previewThumbnail = useLibraryStore((state) => (preview ? state.thumbnails[preview.id] : undefined));
   const loadThumbnail = useLibraryStore((state) => state.loadThumbnail);
@@ -40,15 +42,48 @@ export function RecordingsPage() {
     void revealRecording(record.id).catch((error) => toast(errorText(error), "error"));
   };
 
+  const allSelected = recordings.length > 0 && selectedIds.size === recordings.length;
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(recordings.map((item) => item.id)));
+  };
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (deleteTargets.length === 0) return;
     setDeleting(true);
+    const ids = deleteTargets.map((item) => item.id);
     try {
-      await deleteRecording(deleteTarget.id);
-      useLibraryStore.getState().remove(deleteTarget.id);
-      if (preview?.id === deleteTarget.id) setPreview(null);
-      toast("已删除录制文件", "success");
-      setDeleteTarget(null);
+      const deleted = await deleteRecordings(ids);
+      const removed = new Set(deleted);
+      useLibraryStore.getState().removeMany(deleted);
+      if (preview && removed.has(preview.id)) setPreview(null);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deleted) next.delete(id);
+        return next;
+      });
+      if (deleted.length > 0) {
+        toast(`已删除 ${deleted.length} 个录制文件`, "success");
+      }
+      if (deleted.length < ids.length) {
+        toast("部分录制文件删除失败，请刷新列表后重试", "error");
+      }
+      setDeleteTargets([]);
+      if (useLibraryStore.getState().recordings.length === 0) setSelectionMode(false);
     } catch (error) {
       toast(errorText(error), "error");
     } finally {
@@ -69,6 +104,19 @@ export function RecordingsPage() {
           </p>
         </div>
         <div className="page-header-actions">
+          {recordings.length > 0 ? (
+            <Button
+              variant={selectionMode ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => {
+                if (selectionMode) exitSelection();
+                else setSelectionMode(true);
+              }}
+            >
+              <Check size={13} />
+              {selectionMode ? "完成" : "批量管理"}
+            </Button>
+          ) : null}
           <button
             type="button"
             className="icon-button bordered"
@@ -81,6 +129,24 @@ export function RecordingsPage() {
       </header>
       </div>
       <div className="page-fixed-body">
+      {selectionMode && recordings.length > 0 ? (
+        <div className="batch-toolbar">
+          <span className="batch-toolbar-count">已选 {selectedIds.size} 项</span>
+          <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
+            {allSelected ? "取消全选" : "全选"}
+          </Button>
+          <span className="batch-toolbar-spacer" />
+          <Button
+            variant="danger-soft"
+            size="sm"
+            disabled={selectedIds.size === 0}
+            onClick={() => setDeleteTargets(recordings.filter((item) => selectedIds.has(item.id)))}
+          >
+            <Trash2 size={13} />
+            删除所选
+          </Button>
+        </div>
+      ) : null}
 
       {!loaded ? (
         <div className="empty-state">
@@ -104,11 +170,14 @@ export function RecordingsPage() {
             <RecordingCard
               key={record.id}
               record={record}
+              selectionMode={selectionMode}
+              selected={selectedIds.has(record.id)}
+              onToggleSelect={() => toggleSelect(record.id)}
               onPreview={() => setPreview(record)}
               onOpen={() => handleOpen(record)}
               onReveal={() => handleReveal(record)}
               onRename={() => setRenameTarget(record)}
-              onDelete={() => setDeleteTarget(record)}
+              onDelete={() => setDeleteTargets([record])}
             />
           ))}
         </div>
@@ -155,7 +224,7 @@ export function RecordingsPage() {
                   variant="danger-soft"
                   size="sm"
                   onClick={() => {
-                    setDeleteTarget(preview);
+                    setDeleteTargets([preview]);
                     setPreview(null);
                   }}
                 >
@@ -190,22 +259,24 @@ export function RecordingsPage() {
       ) : null}
 
       <Modal
-        open={!!deleteTarget}
+        open={deleteTargets.length > 0}
         onClose={() => {
-          if (!deleting) setDeleteTarget(null);
+          if (!deleting) setDeleteTargets([]);
         }}
-        title="删除录制文件"
+        title={deleteTargets.length > 1 ? "批量删除录制文件" : "删除录制文件"}
       >
         <p className="modal-desc">
-          将永久删除「{deleteTarget?.filename}」及其缩略图，此操作无法撤销。
+          {deleteTargets.length > 1
+            ? `将永久删除选中的 ${deleteTargets.length} 个录制文件及其缩略图，此操作无法撤销。`
+            : `将永久删除「${deleteTargets[0]?.filename ?? ""}」及其缩略图，此操作无法撤销。`}
         </p>
         <div className="modal-actions">
-          <Button variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+          <Button variant="secondary" disabled={deleting} onClick={() => setDeleteTargets([])}>
             取消
           </Button>
           <Button variant="danger" loading={deleting} onClick={() => void confirmDelete()}>
             <Trash2 size={14} />
-            删除文件
+            {deleteTargets.length > 1 ? `删除 ${deleteTargets.length} 个文件` : "删除文件"}
           </Button>
         </div>
       </Modal>
@@ -226,6 +297,9 @@ function MetaItem({ label, value, title }: { label: string; value: ReactNode; ti
 
 function RecordingCard({
   record,
+  selectionMode,
+  selected,
+  onToggleSelect,
   onPreview,
   onOpen,
   onReveal,
@@ -233,6 +307,9 @@ function RecordingCard({
   onDelete,
 }: {
   record: RecordingRecord;
+  selectionMode: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
   onPreview: () => void;
   onOpen: () => void;
   onReveal: () => void;
@@ -248,16 +325,24 @@ function RecordingCard({
 
   return (
     <div
-      className="recording-card"
+      className={`recording-card ${selectionMode ? "selectable" : ""} ${selected ? "selected" : ""}`}
       role="button"
       tabIndex={0}
-      onClick={onPreview}
+      onClick={selectionMode ? onToggleSelect : onPreview}
       onKeyDown={(event) => {
-        if (event.key === "Enter") onPreview();
+        if (event.key === "Enter") {
+          if (selectionMode) onToggleSelect();
+          else onPreview();
+        }
       }}
     >
       <div className="recording-thumb">
         {thumbnail ? <img src={thumbnail} alt="" /> : <Film size={28} strokeWidth={1.5} />}
+        {selectionMode ? (
+          <span className={`batch-check ${selected ? "checked" : ""}`} aria-hidden="true">
+            {selected ? <Check size={13} strokeWidth={3} /> : null}
+          </span>
+        ) : null}
         <span className="recording-duration tabular">{formatDuration(record.duration)}</span>
         <span className="recording-play">
           <span className="play-circle">
@@ -272,7 +357,7 @@ function RecordingCard({
         <span className="recording-meta">
           {formatDateTime(record.createdAt)} · {formatBytes(record.fileSize)} · {record.width}×{record.height}
         </span>
-        <div className="recording-actions" onClick={(event) => event.stopPropagation()}>
+        <div className={`recording-actions ${selectionMode ? "disabled" : ""}`} onClick={(event) => event.stopPropagation()}>
           <button type="button" className="recording-action" title="播放" onClick={onOpen}>
             <Play size={14} />
           </button>

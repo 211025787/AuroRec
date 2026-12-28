@@ -22,6 +22,7 @@ interface ScreenshotStoreState {
   load: () => Promise<void>;
   upsert: (record: ScreenshotRecord) => void;
   deleteRecord: (id: string) => Promise<void>;
+  deleteRecords: (ids: string[]) => Promise<string[]>;
   setTab: (tab: ScreenshotTab) => void;
   setLongRegion: (selection: LongRegionSelection | null) => void;
   openEditor: (record: ScreenshotRecord) => Promise<void>;
@@ -76,6 +77,16 @@ export const useScreenshotStore = create<ScreenshotStoreState>((set, get) => ({
     } catch (error) {
       toast(errorMessage(error), "error");
     }
+  },
+
+  deleteRecords: async (ids) => {
+    const deleted = await api.deleteScreenshots(ids);
+    const removed = new Set(deleted);
+    set((state) => ({
+      records: state.records.filter((item) => !removed.has(item.id)),
+      editor: state.editor && removed.has(state.editor.record.id) ? null : state.editor,
+    }));
+    return deleted;
   },
 
   setTab: (tab) => set({ tab }),

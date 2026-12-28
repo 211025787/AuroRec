@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AppWindow,
+  Download,
   FolderOpen,
   Info,
   Keyboard,
@@ -10,10 +11,12 @@ import {
   Moon,
   Pencil,
   Power,
+  RefreshCw,
   Sun,
 } from "lucide-react";
 import type { ShortcutSettings, ShortcutStatus, ThemeSetting } from "../../types";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { toast } from "../../stores/uiStore";
 import { pickFolder, setShortcutCapture } from "../../services/settings";
 import { acceleratorFromEvent, splitAccelerator } from "../../utils/format";
@@ -68,6 +71,20 @@ export function SettingsPage() {
   const updateGeneral = useSettingsStore((state) => state.updateGeneral);
   const updateShortcut = useSettingsStore((state) => state.updateShortcut);
   const [picking, setPicking] = useState(false);
+  const appVersion = useUpdateStore((state) => state.version);
+  const updateStatus = useUpdateStore((state) => state.status);
+  const updateInfo = useUpdateStore((state) => state.info);
+  const updateError = useUpdateStore((state) => state.error);
+  const updateNotice = useUpdateStore((state) => state.notice);
+  const updateProgress = useUpdateStore((state) => state.progress);
+  const checkForUpdate = useUpdateStore((state) => state.check);
+  const downloadUpdate = useUpdateStore((state) => state.download);
+  const installUpdate = useUpdateStore((state) => state.install);
+  const setUpdateDialogOpen = useUpdateStore((state) => state.setDialogOpen);
+  const updatePercent =
+    updateProgress.total > 0
+      ? Math.min(100, Math.max(0, Math.round((updateProgress.downloaded / updateProgress.total) * 100)))
+      : 0;
 
   // Safety net: if the page is left while a shortcut is being captured, make
   // sure the global hotkeys are registered again.
@@ -269,7 +286,7 @@ export function SettingsPage() {
               </div>
             </div>
             <span className="about-name">AuroRec 曜录</span>
-            <span className="about-version">版本 1.0.0</span>
+            <span className="about-version">版本 {appVersion || "1.0.0"}</span>
             <p className="about-desc">
               轻量、优雅、纯本地运行的桌面屏幕录制工具。所有录制文件仅保存在你的电脑上，不会上传任何屏幕或声音内容。
             </p>
@@ -278,6 +295,69 @@ export function SettingsPage() {
               <span className="about-tag">H.264 / AAC · MP4</span>
               <span className="about-tag">硬件编码优先</span>
               <span className="about-tag">本地优先</span>
+            </div>
+            <div className="about-update">
+              <div className="about-update-status">
+                {updateStatus === "checking" ? (
+                  <span>正在检查更新…</span>
+                ) : updateStatus === "downloading" ? (
+                  <div className="about-update-progress">
+                    <div className="update-progress-head">
+                      <span>正在下载 v{updateInfo?.latestVersion}…</span>
+                      <span className="tabular">{updatePercent}%</span>
+                    </div>
+                    <div className="update-progress-bar">
+                      <span style={{ width: `${updatePercent}%` }} />
+                    </div>
+                  </div>
+                ) : updateStatus === "downloaded" ? (
+                  <span>更新包已下载完成，安装后应用会自动退出</span>
+                ) : updateStatus === "installing" ? (
+                  <span>正在启动安装程序…</span>
+                ) : updateStatus === "available" ? (
+                  <span>发现新版本 v{updateInfo?.latestVersion}</span>
+                ) : updateStatus === "uptodate" ? (
+                  <span>{updateNotice ?? "当前已是最新版本"}</span>
+                ) : updateStatus === "error" ? (
+                  <span className="about-update-error">{updateError ?? "检查更新失败"}</span>
+                ) : (
+                  <span>自动检查更新已开启，也可手动检查</span>
+                )}
+              </div>
+              <div className="about-update-actions">
+                {updateStatus === "downloading" ? null : updateStatus === "downloaded" ? (
+                  <Button variant="primary" size="sm" onClick={() => void installUpdate()}>
+                    <Download size={13} />
+                    安装更新
+                  </Button>
+                ) : updateStatus === "available" ? (
+                  <Button variant="primary" size="sm" onClick={() => setUpdateDialogOpen(true)}>
+                    <Download size={13} />
+                    查看更新
+                  </Button>
+                ) : updateStatus === "error" && updateInfo?.assetUrl ? (
+                  <>
+                    <Button variant="secondary" size="sm" onClick={() => void downloadUpdate()}>
+                      <RefreshCw size={13} />
+                      重试下载
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => void checkForUpdate()}>
+                      重新检查
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={updateStatus === "checking"}
+                    disabled={updateStatus === "installing"}
+                    onClick={() => void checkForUpdate()}
+                  >
+                    <RefreshCw size={13} />
+                    检查更新
+                  </Button>
+                )}
+              </div>
             </div>
             <div
               style={{

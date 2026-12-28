@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useUiStore } from "../stores/uiStore";
 import { startMainBridge } from "../services/sync";
+import { useUpdateStore } from "../stores/updateStore";
 import { confirmExit } from "../services/window";
 import { errorText } from "../utils/errors";
 import { Sidebar } from "../components/Sidebar/Sidebar";
@@ -8,6 +9,7 @@ import { TitleBar } from "../components/TitleBar/TitleBar";
 import { ToastHost } from "../components/Toast/Toast";
 import { TooltipLayer } from "../components/TooltipLayer/TooltipLayer";
 import { Modal } from "../components/Modal/Modal";
+import { UpdateDialog } from "../components/UpdateDialog/UpdateDialog";
 import { Button } from "../components/Button/Button";
 import { RecorderPage } from "../pages/Recorder/RecorderPage";
 import { RecordingsPage } from "../pages/Recordings/RecordingsPage";
@@ -19,6 +21,7 @@ export default function App() {
 
   useEffect(() => {
     void startMainBridge().catch(() => {});
+    void useUpdateStore.getState().init().catch(() => {});
   }, []);
 
   return (
@@ -41,6 +44,7 @@ export default function App() {
         <TooltipLayer />
         <ExitConfirmModal />
       </div>
+      <UpdateDialog />
     </>
   );
 }

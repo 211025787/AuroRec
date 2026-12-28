@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   AppWindow,
   Camera,
+  Check,
   Clock,
   Crop,
   Eye,
@@ -25,6 +26,7 @@ import { Toggle } from "../../components/Toggle/Toggle";
 import { Select, type SelectOption } from "../../components/Select/Select";
 import { SegmentedControl, type SegmentedOption } from "../../components/SegmentedControl/SegmentedControl";
 import { WindowPicker } from "../../components/WindowPicker/WindowPicker";
+import { Modal } from "../../components/Modal/Modal";
 import type { ScreenshotRecord } from "../../types";
 import {
   getScreenshotImage,
@@ -96,6 +98,7 @@ export function ScreenshotPage() {
   const longRegion = useScreenshotStore((state) => state.longRegion);
   const loadRecords = useScreenshotStore((state) => state.load);
   const deleteRecord = useScreenshotStore((state) => state.deleteRecord);
+  const deleteRecords = useScreenshotStore((state) => state.deleteRecords);
   const openEditor = useScreenshotStore((state) => state.openEditor);
   const revealFile = useScreenshotStore((state) => state.revealFile);
 
@@ -110,6 +113,11 @@ export function ScreenshotPage() {
   const [longMode, setLongMode] = useState<"auto" | "manual">("auto");
   const [longWindowId, setLongWindowId] = useState<number | null>(null);
   const [longBusy, setLongBusy] = useState(false);
+
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
   const [viewing, setViewing] = useState<ScreenshotRecord | null>(null);
   const [viewImage, setViewImage] = useState<string | null>(null);
@@ -128,6 +136,13 @@ export function ScreenshotPage() {
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (tab !== "records") {
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+    }
+  }, [tab]);
 
   useEffect(() => {
     if (sources.monitors.length === 0) return;
@@ -183,6 +198,50 @@ export function ScreenshotPage() {
     setViewing(null);
     setViewImage(null);
     setViewLoading(false);
+  };
+
+  const allSelected = records.length > 0 && selectedIds.size === records.length;
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(records.map((item) => item.id)));
+  };
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const confirmBatchDelete = async () => {
+    if (selectedIds.size === 0) return;
+    setBatchDeleting(true);
+    const ids = Array.from(selectedIds);
+    try {
+      const deleted = await deleteRecords(ids);
+      const removed = new Set(deleted);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deleted) next.delete(id);
+        return next;
+      });
+      if (viewing && removed.has(viewing.id)) closeViewer();
+      if (deleted.length > 0) toast(`已删除 ${deleted.length} 张截图`, "success");
+      if (deleted.length < ids.length) toast("部分截图删除失败，请刷新后重试", "error");
+      setBatchDeleteOpen(false);
+      if (useScreenshotStore.getState().records.length === 0) setSelectionMode(false);
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      setBatchDeleting(false);
+    }
   };
 
   const startViewerResize = (direction: string, event: ReactPointerEvent<HTMLDivElement>) => {
@@ -318,17 +377,46 @@ export function ScreenshotPage() {
         </div>
         {tab === "records" ? (
           <div className="page-header-actions">
-            <button
-              type="button"
-              className="icon-button bordered"
-              title="刷新截图记录"
-              onClick={() => {
-                void refreshSources();
-                void loadRecords();
-              }}
-            >
-              <RefreshCw size={16} strokeWidth={1.8} />
-            </button>
+            {records.length > 0 && selectionMode ? (
+              <>
+                <span className="batch-toolbar-count">已选 {selectedIds.size} 项</span>
+                <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
+                  {allSelected ? "取消全选" : "全选"}
+                </Button>
+                <Button
+                  variant="danger-soft"
+                  size="sm"
+                  disabled={selectedIds.size === 0}
+                  onClick={() => setBatchDeleteOpen(true)}
+                >
+                  <Trash2 size={13} />
+                  删除所选
+                </Button>
+                <Button variant="secondary" size="sm" onClick={exitSelection}>
+                  完成
+                </Button>
+              </>
+            ) : (
+              <>
+                {records.length > 0 ? (
+                  <Button variant="secondary" size="sm" onClick={() => setSelectionMode(true)}>
+                    <Check size={13} />
+                    批量管理
+                  </Button>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-button bordered"
+                  title="刷新截图记录"
+                  onClick={() => {
+                    void refreshSources();
+                    void loadRecords();
+                  }}
+                >
+                  <RefreshCw size={16} strokeWidth={1.8} />
+                </button>
+              </>
+            )}
           </div>
         ) : null}
       </header>
@@ -562,9 +650,19 @@ export function ScreenshotPage() {
             </div>
           ) : (
             <div className="shots-grid">
-              {records.map((record) => (
-                <div key={record.id} className="shot-card">
-                  <button type="button" className="shot-thumb-wrap" onClick={() => void handleViewRecord(record)} title="查看截图">
+              {records.map((record) => {
+                const selected = selectedIds.has(record.id);
+                return (
+                <div
+                  key={record.id}
+                  className={`shot-card ${selectionMode ? "selectable" : ""} ${selected ? "selected" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="shot-thumb-wrap"
+                    onClick={() => (selectionMode ? toggleSelect(record.id) : void handleViewRecord(record))}
+                    title={selectionMode ? "选择截图" : "查看截图"}
+                  >
                     {record.thumbnail ? (
                       <img className="shot-thumb" src={record.thumbnail} alt={record.filename} draggable={false} />
                     ) : (
@@ -575,10 +673,16 @@ export function ScreenshotPage() {
                     <span className={`shot-kind-badge ${record.kind === "long" ? "long-shot-badge" : ""}`}>
                       {record.kind === "long" ? "长图" : "截图"}
                     </span>
-                    <span className="shot-thumb-hover">
-                      <Eye size={15} />
-                      查看
-                    </span>
+                    {selectionMode ? (
+                      <span className={`batch-check ${selected ? "checked" : ""}`} aria-hidden="true">
+                        {selected ? <Check size={13} strokeWidth={3} /> : null}
+                      </span>
+                    ) : (
+                      <span className="shot-thumb-hover">
+                        <Eye size={15} />
+                        查看
+                      </span>
+                    )}
                   </button>
                   <div className="shot-card-body">
                     <div className="shot-card-name" title={record.filename}>
@@ -587,7 +691,7 @@ export function ScreenshotPage() {
                     <div className="shot-card-meta">
                       {formatTime(record.createdAt)} · {record.width}×{record.height} · {formatBytes(record.fileSize)}
                     </div>
-                    <div className="shot-card-actions">
+                    <div className={`shot-card-actions ${selectionMode ? "disabled" : ""}`}>
                       <button type="button" title="编辑标注" onClick={() => void openEditor(record)}>
                         <Pencil size={14} />
                       </button>
@@ -600,7 +704,8 @@ export function ScreenshotPage() {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {recordsLoading ? <div className="shot-record-loading">正在刷新截图记录…</div> : null}
@@ -679,6 +784,27 @@ export function ScreenshotPage() {
           </div>
         </div>
       ) : null}
+
+      <Modal
+        open={batchDeleteOpen}
+        onClose={() => {
+          if (!batchDeleting) setBatchDeleteOpen(false);
+        }}
+        title="批量删除截图"
+      >
+        <p className="modal-desc">
+          将永久删除选中的 {selectedIds.size} 张截图及其缩略图，此操作无法撤销。
+        </p>
+        <div className="modal-actions">
+          <Button variant="secondary" disabled={batchDeleting} onClick={() => setBatchDeleteOpen(false)}>
+            取消
+          </Button>
+          <Button variant="danger" loading={batchDeleting} onClick={() => void confirmBatchDelete()}>
+            <Trash2 size={14} />
+            {selectedIds.size > 1 ? `删除 ${selectedIds.size} 张截图` : "删除截图"}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -461,6 +461,17 @@ pub async fn delete_screenshot(app: AppHandle, id: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn delete_screenshots(app: AppHandle, ids: Vec<String>) -> AppResult<Vec<String>> {
+    let mut deleted = Vec::new();
+    for id in ids {
+        if screenshot::delete_record(&app, &id).is_ok() {
+            deleted.push(id);
+        }
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
 pub async fn open_screenshot(app: AppHandle, id: String) -> AppResult<()> {
     let record = screenshot::get_record(&app, &id)?;
     if !std::path::Path::new(&record.file_path).exists() {

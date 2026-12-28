@@ -12,6 +12,7 @@ interface LibraryStoreState {
   loadThumbnail: (id: string) => Promise<void>;
   upsert: (record: RecordingRecord) => void;
   remove: (id: string) => void;
+  removeMany: (ids: string[]) => void;
 }
 
 const inFlight = new Set<string>();
@@ -66,5 +67,13 @@ export const useLibraryStore = create<LibraryStoreState>((set, get) => ({
       const thumbnails = { ...state.thumbnails };
       delete thumbnails[id];
       return { recordings: state.recordings.filter((item) => item.id !== id), thumbnails };
+    }),
+
+  removeMany: (ids) =>
+    set((state) => {
+      const removed = new Set(ids);
+      const thumbnails = { ...state.thumbnails };
+      for (const id of ids) delete thumbnails[id];
+      return { recordings: state.recordings.filter((item) => !removed.has(item.id)), thumbnails };
     }),
 }));

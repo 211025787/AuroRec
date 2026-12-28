@@ -5,6 +5,8 @@ export const getRecordings = () => invoke<RecordingRecord[]>("get_recordings");
 
 export const deleteRecording = (id: string) => invoke<void>("delete_recording", { id });
 
+export const deleteRecordings = (ids: string[]) => invoke<string[]>("delete_recordings", { ids });
+
 export const renameRecording = (id: string, newName: string) =>
   invoke<RecordingRecord>("rename_recording", { id, newName });
 

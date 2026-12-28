@@ -1,5 +1,6 @@
 import { Camera, CircleDot, Film, Settings } from "lucide-react";
 import { useUiStore, type Page } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 
 const NAV_ITEMS: { id: Page; label: string; icon: typeof CircleDot }[] = [
   { id: "recorder", label: "录制", icon: CircleDot },
@@ -11,6 +12,7 @@ const NAV_ITEMS: { id: Page; label: string; icon: typeof CircleDot }[] = [
 export function Sidebar() {
   const page = useUiStore((state) => state.page);
   const setPage = useUiStore((state) => state.setPage);
+  const version = useUpdateStore((state) => state.version);
 
   return (
     <aside className="sidebar">
@@ -44,7 +46,7 @@ export function Sidebar() {
       </nav>
 
       <div className="sidebar-footer">
-        <span className="sidebar-version">版本 1.0.0</span>
+        <span className="sidebar-version">版本 {version || "1.0.0"}</span>
         <span className="sidebar-tagline">本地录制 · 无需账号</span>
       </div>
     </aside>

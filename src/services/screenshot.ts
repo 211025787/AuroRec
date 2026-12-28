@@ -60,6 +60,8 @@ export const setScreenshotViewerScreen = (active: boolean) =>
 
 export const deleteScreenshot = (id: string) => invoke<void>("delete_screenshot", { id });
 
+export const deleteScreenshots = (ids: string[]) => invoke<string[]>("delete_screenshots", { ids });
+
 export const openScreenshotFile = (id: string) => invoke<void>("open_screenshot", { id });
 
 export const revealScreenshot = (id: string) => invoke<void>("reveal_screenshot", { id });

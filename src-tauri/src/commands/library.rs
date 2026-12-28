@@ -28,6 +28,19 @@ pub async fn delete_recording(app: AppHandle, id: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn delete_recordings(app: AppHandle, ids: Vec<String>) -> AppResult<Vec<String>> {
+    let state = app.state::<AppState>();
+    let mut deleted = Vec::new();
+    for id in ids {
+        if let Ok(Some(record)) = state.db.delete_recording_row(&id) {
+            remove_recording_files(&record);
+            deleted.push(id);
+        }
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
 pub async fn rename_recording(app: AppHandle, id: String, new_name: String) -> AppResult<RecordingRecord> {
     let state = app.state::<AppState>();
     let record = state.db.get_recording(&id)?.ok_or_else(|| AppError::msg("录制记录不存在，可能已被删除"))?;

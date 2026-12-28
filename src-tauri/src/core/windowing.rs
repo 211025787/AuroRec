@@ -85,7 +85,8 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> AppResult<()> {
         .inner_size(960.0, 680.0)
         .min_inner_size(760.0, 560.0)
         .center()
-        .resizable(true)
+        .resizable(false)
+        .maximizable(false)
         .decorations(false)
         .visible(visible)
         .build()?;
