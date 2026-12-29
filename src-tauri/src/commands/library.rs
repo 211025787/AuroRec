@@ -16,7 +16,19 @@ fn find_record(app: &AppHandle, id: &str) -> AppResult<RecordingRecord> {
 #[tauri::command]
 pub async fn get_recordings(app: AppHandle) -> AppResult<Vec<RecordingRecord>> {
     let db = app.state::<AppState>().db.clone();
-    db.list_recordings()
+    let records = db.list_recordings()?;
+    let mut alive = Vec::with_capacity(records.len());
+    for record in records {
+        if Path::new(&record.file_path).exists() {
+            alive.push(record);
+        } else {
+            // The video was removed outside the app: drop the stale DB row and
+            // any leftover thumbnail so the list stays in sync with disk.
+            let _ = db.delete_recording_row(&record.id);
+            remove_recording_files(&record);
+        }
+    }
+    Ok(alive)
 }
 
 #[tauri::command]

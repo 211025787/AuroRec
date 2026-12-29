@@ -85,16 +85,97 @@ pub fn create_main_window(app: &AppHandle, visible: bool) -> AppResult<()> {
         .inner_size(960.0, 680.0)
         .min_inner_size(760.0, 560.0)
         .center()
-        .resizable(false)
+        // Keep the native resizable style so Windows draws the proper rounded
+        // corners and DWM shadow (without WS_THICKFRAME the hidden shadow
+        // insets render as a thick black border). User resizing/maximizing is
+        // blocked by the Win32 subclass below instead.
+        .resizable(true)
         .maximizable(false)
         .decorations(false)
+        .shadow(true)
         .visible(visible)
         .build()?;
+    lock_fixed_size_window(&window);
     if visible {
         let _ = window.set_focus();
     }
     Ok(())
 }
+
+/// Keep the main window visually framed (rounded corners + native shadow) while
+/// prohibiting user resizing and maximizing from Win32 hit-testing / system commands.
+#[cfg(target_os = "windows")]
+fn lock_fixed_size_window(window: &WebviewWindow) {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, FindWindowExW};
+
+    unsafe extern "system" fn main_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        const WM_NCHITTEST: u32 = 0x0084;
+        const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+        const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+        const WM_SYSCOMMAND: u32 = 0x0112;
+        const HTCLIENT: isize = 1;
+        const RESIZE_HITS: std::ops::RangeInclusive<u32> = 10..=17; // HTLEFT..HTBOTTOMRIGHT
+        unsafe {
+            match msg {
+                WM_NCHITTEST => {
+                    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+                    if RESIZE_HITS.contains(&(result.0 as u32)) {
+                        return LRESULT(HTCLIENT);
+                    }
+                    result
+                }
+                WM_NCLBUTTONDOWN => {
+                    let hit = wparam.0 as u32;
+                    if RESIZE_HITS.contains(&hit) {
+                        return LRESULT(0);
+                    }
+                    DefSubclassProc(hwnd, msg, wparam, lparam)
+                }
+                WM_NCLBUTTONDBLCLK => {
+                    if wparam.0 as u32 == 2 {
+                        return LRESULT(0);
+                    }
+                    DefSubclassProc(hwnd, msg, wparam, lparam)
+                }
+                WM_SYSCOMMAND => {
+                    let cmd = (wparam.0 & 0xFFF0) as u32;
+                    if cmd == 0xF000 || cmd == 0xF030 {
+                        return LRESULT(0);
+                    }
+                    DefSubclassProc(hwnd, msg, wparam, lparam)
+                }
+                _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+            }
+        }
+    }
+
+    if let Ok(handle) = window.hwnd() {
+        let hwnd = HWND(handle.0);
+        unsafe {
+            // Remove Tauri's drag-resize border helper child window so edges do
+            // not show resize cursors or initiate resizing.
+            let class = HSTRING::from("TAURI_DRAG_RESIZE_BORDERS");
+            let name = HSTRING::from("TAURI_DRAG_RESIZE_WINDOW");
+            if let Ok(child) = FindWindowExW(Some(hwnd), None, &class, &name) {
+                let _ = DestroyWindow(child);
+            }
+            let _ = SetWindowSubclass(hwnd, Some(main_subclass_proc), 1, 0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn lock_fixed_size_window(_window: &WebviewWindow) {}
 
 pub fn show_main_window(app: &AppHandle) {
     if app.get_webview_window(MAIN_LABEL).is_none() {

@@ -1324,7 +1324,24 @@ pub fn long_shot_action(app: &AppHandle, action: &str) -> AppResult<()> {
 
 pub fn list_views(app: &AppHandle) -> AppResult<Vec<ScreenshotView>> {
     let db = app.state::<AppState>().db.clone();
-    Ok(db.list_screenshots()?.into_iter().map(ScreenshotView::from_record).collect())
+    let records = db.list_screenshots()?;
+    let mut alive = Vec::with_capacity(records.len());
+    for record in records {
+        if std::path::Path::new(&record.file_path).exists() {
+            alive.push(ScreenshotView::from_record(record));
+        } else {
+            // The screenshot was removed outside the app: drop the stale DB
+            // row and leftover thumbnail so the list stays in sync with disk.
+            let _ = db.delete_screenshot_row(&record.id);
+            if let Some(thumb) = &record.thumbnail_path {
+                let thumb_path = std::path::Path::new(thumb);
+                if thumb_path.exists() {
+                    let _ = std::fs::remove_file(thumb_path);
+                }
+            }
+        }
+    }
+    Ok(alive)
 }
 
 pub fn get_image_data_url(app: &AppHandle, id: &str) -> AppResult<String> {
