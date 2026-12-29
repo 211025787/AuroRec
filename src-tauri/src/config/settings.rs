@@ -51,9 +51,11 @@ impl ResolutionPreset {
 
 /// Frame rates selectable in the recorder UI.
 pub const SUPPORTED_FPS: [u32; 4] = [24, 30, 60, 120];
+/// Sentinel value meaning variable frame rate (follow screen content changes).
+pub const VARIABLE_FPS: u32 = 0;
 
 pub fn is_supported_fps(fps: u32) -> bool {
-    SUPPORTED_FPS.contains(&fps)
+    fps == VARIABLE_FPS || SUPPORTED_FPS.contains(&fps)
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -404,6 +406,7 @@ mod tests {
         assert_eq!(prefs.fps, 120);
         assert!(is_supported_fps(120));
         assert!(is_supported_fps(60));
+        assert!(is_supported_fps(VARIABLE_FPS));
         assert!(!is_supported_fps(90));
         assert_eq!(ResolutionPreset::P2160.bounding_box(), Some((3840, 2160)));
         assert_eq!(SUPPORTED_FPS, [24, 30, 60, 120]);

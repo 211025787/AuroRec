@@ -57,7 +57,7 @@ export function CompletionView({ record, onAgain }: CompletionViewProps) {
           <span className="tabular">{formatBytes(record.fileSize)}</span>
           <span className="dot-sep" />
           <span>
-            {record.width}×{record.height} · {record.frameRate} FPS
+            {record.width}×{record.height} · {record.frameRate > 0 ? `${record.frameRate} FPS` : "可变帧率"}
           </span>
         </div>
 

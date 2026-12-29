@@ -145,6 +145,9 @@ pub fn spawn_video_ticker(
     fatal: Arc<FatalFlags>,
     fps: u32,
 ) -> JoinHandle<()> {
+    if fps == 0 {
+        return spawn_variable_video_ticker(store, encoder, pause, stop, fatal);
+    }
     let interval = Duration::from_nanos(1_000_000_000 / u64::from(fps.max(1)));
     thread::Builder::new()
         .name("aurorec-video".into())
@@ -194,6 +197,102 @@ pub fn spawn_video_ticker(
                     next_send = effective + interval;
                 }
             }
+        })
+        .unwrap_or_else(|_| thread::spawn(|| {}))
+}
+
+/// Spawn the variable-frame-rate video ticker. Frames are sent only when the
+/// capture pipeline publishes new screen content, and each sample is stamped
+/// with the shared pause-aware clock, so the resulting video frame rate follows
+/// the real screen update rate (and drops to near-zero on a static screen).
+pub fn spawn_variable_video_ticker(
+    store: Arc<FrameStore>,
+    encoder: Arc<Mutex<Option<MediaEncoder>>>,
+    pause: Arc<PauseTracker>,
+    stop: Arc<AtomicBool>,
+    fatal: Arc<FatalFlags>,
+) -> JoinHandle<()> {
+    thread::Builder::new()
+        .name("aurorec-video-vfr".into())
+        .spawn(move || {
+            let mut last_version = 0u64;
+            let mut last_timestamp: i64 = -1;
+            let mut healthy = true;
+            let mut sent_frames: u64 = 0;
+            while !stop.load(Ordering::Acquire) {
+                if store.is_closed() {
+                    fatal.report(FatalInfo {
+                        code: "window-closed".into(),
+                        message: "录制的窗口已关闭，已自动停止并保存录制内容".into(),
+                    });
+                    healthy = false;
+                    break;
+                }
+                if pause.is_paused() {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                let version = store.version();
+                if version == 0 || version == last_version {
+                    thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
+                last_version = version;
+                let effective = pause.effective_elapsed();
+                let mut timestamp = (effective.as_nanos() / 100) as i64;
+                if last_timestamp >= 0 && timestamp <= last_timestamp {
+                    timestamp = last_timestamp + 1;
+                }
+                let mut failure: Option<String> = None;
+                store.read_latest(|frame| {
+                    let Some(frame) = frame else { return };
+                    if let Some(encoder) = encoder.lock().as_mut() {
+                        if let Err(error) = encoder.send_video(&frame.data, timestamp) {
+                            failure = Some(error.to_string());
+                        }
+                    }
+                });
+                if let Some(message) = failure {
+                    fatal.report(FatalInfo {
+                        code: "encoder-error".into(),
+                        message: format!("视频编码异常：{message}"),
+                    });
+                    healthy = false;
+                    break;
+                }
+                last_timestamp = timestamp;
+                sent_frames += 1;
+            }
+            // Emit one final sample at the stop time so a static tail still has
+            // the correct video duration (no frames are produced while idle).
+            if healthy && last_timestamp >= 0 && !store.is_closed() {
+                let effective = pause.effective_elapsed();
+                let timestamp = (effective.as_nanos() / 100) as i64;
+                if timestamp > last_timestamp {
+                    let mut failure: Option<String> = None;
+                    store.read_latest(|frame| {
+                        let Some(frame) = frame else { return };
+                        if let Some(encoder) = encoder.lock().as_mut() {
+                            if let Err(error) = encoder.send_video(&frame.data, timestamp) {
+                                failure = Some(error.to_string());
+                            }
+                        }
+                    });
+                    if let Some(message) = failure {
+                        fatal.report(FatalInfo {
+                            code: "encoder-error".into(),
+                            message: format!("视频编码异常：{message}"),
+                        });
+                    } else {
+                        sent_frames += 1;
+                    }
+                }
+            }
+            tracing::debug!(
+                "VFR ticker finished: sent {} frames, video span {} ms",
+                sent_frames,
+                last_timestamp.max(0) / 10_000
+            );
         })
         .unwrap_or_else(|_| thread::spawn(|| {}))
 }

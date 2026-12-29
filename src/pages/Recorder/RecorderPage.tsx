@@ -39,7 +39,7 @@ import { ActiveRecordingView } from "./ActiveRecordingView";
 const DEFAULT_DEVICE = "__default__";
 
 const RESOLUTION_OPTIONS: SegmentedOption<ResolutionPreset>[] = [
-  { value: "auto", label: "自动" },
+  { value: "auto", label: "原画" },
   { value: "720p", label: "720P" },
   { value: "1080p", label: "1080P" },
   { value: "1440p", label: "2K" },
@@ -51,6 +51,12 @@ const FPS_OPTIONS: SegmentedOption<number>[] = [
   { value: 30, label: "30" },
   { value: 60, label: "60" },
   { value: 120, label: "120" },
+  {
+    value: 0,
+    label: (
+      <span title="可变帧率：画面变化时自动调整录制帧率，画面静止时减少帧输出">可变帧率</span>
+    ),
+  },
 ];
 
 const DEFAULT_WATERMARK_FONT = '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
@@ -75,9 +81,9 @@ const WATERMARK_TYPE_OPTIONS: SegmentedOption<"text" | "draw" | "image">[] = [
 const WATERMARK_FONT_OPTIONS = WATERMARK_FONTS.map((item) => ({ value: item.value, label: item.label }));
 
 const QUALITY_OPTIONS: SegmentedOption<QualityPreset>[] = [
-  { value: "smooth", label: "流畅" },
-  { value: "standard", label: "标准" },
-  { value: "high", label: "高质量" },
+  { value: "smooth", label: "标清" },
+  { value: "standard", label: "高清" },
+  { value: "high", label: "原画" },
 ];
 
 async function syncCameraPreviews(list: CameraDeviceInfo[], selectedIds: string[]) {

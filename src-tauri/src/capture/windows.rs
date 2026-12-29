@@ -28,6 +28,7 @@ struct CaptureFlags {
     store: Arc<FrameStore>,
     processor: Arc<FrameProcessor>,
     stop: Arc<AtomicBool>,
+    variable_fps: bool,
 }
 
 struct CaptureHandler {
@@ -35,6 +36,29 @@ struct CaptureHandler {
     slot: FrameSlot,
     scratch: Vec<u8>,
     thumbnail_saved: bool,
+    last_fingerprint: Option<u64>,
+}
+
+/// Fast content fingerprint over the processed frame buffer. Used by variable
+/// frame rate mode to skip republishing identical frames (Windows Graphics
+/// Capture delivers frames on every display refresh even when nothing changed).
+fn frame_fingerprint(data: &[u8]) -> u64 {
+    const PRIME: u64 = 0x100000001b3;
+    let mut a = 0xcbf29ce484222325u64;
+    let mut b = 0x9e3779b97f4a7c15u64;
+    let mut c = 0xbf58476d1ce4e5b9u64;
+    let mut d = 0x94d049bb133111ebu64;
+    let mut chunks = data.chunks_exact(32);
+    for chunk in &mut chunks {
+        a = (a ^ u64::from_le_bytes(chunk[0..8].try_into().unwrap())).wrapping_mul(PRIME);
+        b = (b ^ u64::from_le_bytes(chunk[8..16].try_into().unwrap())).wrapping_mul(PRIME);
+        c = (c ^ u64::from_le_bytes(chunk[16..24].try_into().unwrap())).wrapping_mul(PRIME);
+        d = (d ^ u64::from_le_bytes(chunk[24..32].try_into().unwrap())).wrapping_mul(PRIME);
+    }
+    for byte in chunks.remainder() {
+        a = (a ^ u64::from(*byte)).wrapping_mul(PRIME);
+    }
+    a ^ b.rotate_left(17) ^ c.rotate_left(31) ^ d.rotate_left(47) ^ (data.len() as u64)
 }
 
 impl GraphicsCaptureApiHandler for CaptureHandler {
@@ -47,6 +71,7 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
             slot: FrameSlot::default(),
             scratch: Vec::new(),
             thumbnail_saved: false,
+            last_fingerprint: None,
         })
     }
 
@@ -60,6 +85,16 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
         }
         let mut buffer = frame.buffer()?;
         self.flags.processor.process(&mut buffer, &mut self.slot, &mut self.scratch);
+        if self.slot.data.is_empty() {
+            return Ok(());
+        }
+        if self.flags.variable_fps {
+            let fingerprint = frame_fingerprint(&self.slot.data);
+            if self.last_fingerprint == Some(fingerprint) {
+                return Ok(());
+            }
+            self.last_fingerprint = Some(fingerprint);
+        }
         if !self.thumbnail_saved && self.flags.store.needs_thumbnail() && !self.slot.data.is_empty() {
             let thumbnail = build_thumbnail(&self.slot);
             self.flags.store.set_thumbnail(thumbnail);
@@ -96,7 +131,12 @@ impl WindowsCaptureSession {
         let click_thread = effects.map(|state| {
             state.spawn_tracker(stop.clone(), store.pause_flag(), config.click_effect, config.mouse_trail)
         });
-        let flags = CaptureFlags { store: store.clone(), processor, stop: stop.clone() };
+        let flags = CaptureFlags {
+            store: store.clone(),
+            processor,
+            stop: stop.clone(),
+            variable_fps: config.fps == 0,
+        };
 
         let control = match &config.resolved.target {
             CaptureTarget::Monitor { monitor_id } => {
@@ -169,7 +209,9 @@ where
         CursorCaptureSettings::WithoutCursor
     };
     let border = if safe_mode { DrawBorderSettings::Default } else { DrawBorderSettings::WithoutBorder };
-    let minimum_interval = if safe_mode {
+    let minimum_interval = if safe_mode || fps == 0 {
+        // Variable frame rate (or safe fallback): let Windows deliver frames as
+        // content changes instead of throttling to a fixed cadence.
         MinimumUpdateIntervalSettings::Default
     } else {
         MinimumUpdateIntervalSettings::Custom(Duration::from_micros(1_000_000 / fps.max(1) as u64))

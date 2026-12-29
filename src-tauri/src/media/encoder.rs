@@ -159,7 +159,54 @@ mod imp {
     }
 }
 
-pub use imp::MediaEncoder;
+use std::path::Path;
+
+use crate::media::vfr_encoder::VfrEncoder;
+
+/// Encoder wrapper supporting constant frame rate (MediaTranscoder) and
+/// variable frame rate (Media Foundation Sink Writer) output.
+pub enum MediaEncoder {
+    Cfr(imp::MediaEncoder),
+    Vfr(VfrEncoder),
+}
+
+impl MediaEncoder {
+    pub fn create(config: EncoderConfig, path: &Path) -> AppResult<Self> {
+        Ok(Self::Cfr(imp::MediaEncoder::create(config, path)?))
+    }
+
+    pub fn create_variable(config: EncoderConfig, path: &Path) -> AppResult<Self> {
+        Ok(Self::Vfr(VfrEncoder::create(config, path)?))
+    }
+
+    pub fn config(&self) -> &EncoderConfig {
+        match self {
+            Self::Cfr(encoder) => encoder.config(),
+            Self::Vfr(encoder) => encoder.config(),
+        }
+    }
+
+    pub fn send_video(&mut self, bgra_bottom_up: &[u8], timestamp_100ns: i64) -> AppResult<()> {
+        match self {
+            Self::Cfr(encoder) => encoder.send_video(bgra_bottom_up, timestamp_100ns),
+            Self::Vfr(encoder) => encoder.send_video(bgra_bottom_up, timestamp_100ns),
+        }
+    }
+
+    pub fn send_audio(&mut self, pcm_s16le_stereo: &[u8]) -> AppResult<()> {
+        match self {
+            Self::Cfr(encoder) => encoder.send_audio(pcm_s16le_stereo),
+            Self::Vfr(encoder) => encoder.send_audio(pcm_s16le_stereo),
+        }
+    }
+
+    pub fn finish(self) -> AppResult<()> {
+        match self {
+            Self::Cfr(encoder) => encoder.finish(),
+            Self::Vfr(encoder) => encoder.finish(),
+        }
+    }
+}
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {

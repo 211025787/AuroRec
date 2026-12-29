@@ -198,7 +198,9 @@ export function RecordingsPage() {
                 <MetaItem label="文件大小" value={formatBytes(preview.fileSize)} />
                 <MetaItem
                   label="分辨率 · 帧率"
-                  value={`${preview.width}×${preview.height} · ${preview.frameRate} FPS`}
+                  value={`${preview.width}×${preview.height} · ${
+                    preview.frameRate > 0 ? `${preview.frameRate} FPS` : "可变帧率"
+                  }`}
                 />
                 <MetaItem label="音频" value={preview.audioEnabled ? "已包含音频" : "无音频"} />
                 <MetaItem label="格式" value={preview.format.toUpperCase()} />

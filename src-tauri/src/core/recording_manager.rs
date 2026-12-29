@@ -317,7 +317,9 @@ impl RecordingManager {
         // --- Resolve geometry -------------------------------------------------------
         crate::core::highlight::clear_highlight();
         let requested_fps = if crate::config::is_supported_fps(req.fps) { req.fps } else { 30 };
-        let mut fps = requested_fps;
+        let variable_fps = requested_fps == crate::config::VARIABLE_FPS;
+        let nominal_fps = if variable_fps { 60 } else { requested_fps };
+        let mut fps = nominal_fps;
         let resolved = resolve_target(req.mode, req.monitor_id.as_deref(), req.window_id, req.region)?;
         let (out_w, out_h) = compute_output_dimensions(resolved.source_width, resolved.source_height, req.resolution);
         let started_at = Local::now();
@@ -331,22 +333,34 @@ impl RecordingManager {
         // rate combinations (e.g. 4K@120 on this GPU). Try the requested frame
         // rate first and gracefully fall back to lower supported rates with a
         // clear warning instead of failing the whole recording.
-        let candidates: Vec<u32> = match requested_fps {
-            120 => vec![120, 60, 30],
-            60 => vec![60, 30],
-            other => vec![other],
+        let candidates: Vec<u32> = if variable_fps {
+            vec![60, 30]
+        } else {
+            match requested_fps {
+                120 => vec![120, 60, 30],
+                60 => vec![60, 30],
+                other => vec![other],
+            }
         };
         let mut encoder_instance = None;
         let mut last_error: Option<AppError> = None;
         for candidate in candidates {
             let bitrate = compute_bitrate(out_w, out_h, candidate, req.quality);
             let encoder_config = EncoderConfig::new(out_w, out_h, candidate, bitrate, audio_enabled);
-            match MediaEncoder::create(encoder_config, &temp_path) {
+            let created = if variable_fps {
+                MediaEncoder::create_variable(encoder_config, &temp_path)
+            } else {
+                MediaEncoder::create(encoder_config, &temp_path)
+            };
+            match created {
                 Ok(encoder) => {
-                    if candidate != requested_fps {
+                    if candidate != nominal_fps {
                         fps = candidate;
-                        let message =
-                            format!("当前显卡编码器不支持 {requested_fps} 帧，已自动切换为 {candidate} 帧录制");
+                        let message = if variable_fps {
+                            format!("当前显卡编码器不支持 60 帧基准，已切换为 {candidate} 帧基准的可变帧率录制")
+                        } else {
+                            format!("当前显卡编码器不支持 {requested_fps} 帧，已自动切换为 {candidate} 帧录制")
+                        };
                         tracing::warn!("{message}");
                         emit_warning(app, &WarningEvent { code: "fps-fallback".into(), message });
                     }
@@ -372,7 +386,7 @@ impl RecordingManager {
         let mut backend = create_backend();
         let capture_config = CaptureConfig {
             resolved: resolved.clone(),
-            fps,
+            fps: if variable_fps { crate::config::VARIABLE_FPS } else { fps },
             output_width: out_w,
             output_height: out_h,
             show_cursor: req.show_cursor,
@@ -461,7 +475,7 @@ impl RecordingManager {
             pause.clone(),
             stop.clone(),
             fatal.clone(),
-            fps,
+            if variable_fps { crate::config::VARIABLE_FPS } else { fps },
         ));
         if audio_enabled {
             let level_app = app.clone();
@@ -501,7 +515,7 @@ impl RecordingManager {
             temp_path,
             width: out_w,
             height: out_h,
-            fps,
+            fps: if variable_fps { crate::config::VARIABLE_FPS } else { fps },
             audio_enabled,
             started_at,
             backend,
