@@ -28,4 +28,6 @@ export const EVENTS = {
   screenshotOverlayReset: "screenshot://overlay-reset",
   screenshotLongPreviewOpen: "screenshot://long-preview-open",
   screenshotLongPreviewReset: "screenshot://long-preview-reset",
+  annotationState: "annotation://state",
+  annotationCommand: "annotation://command",
 } as const;

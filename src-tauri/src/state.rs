@@ -110,6 +110,20 @@ pub struct WatermarkContext {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AnnotationState {
+    pub active: bool,
+    pub tool: String,
+    pub color: String,
+}
+
+impl Default for AnnotationState {
+    fn default() -> Self {
+        Self { active: false, tool: "pen".to_string(), color: "#ff453a".to_string() }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CameraPreviewContext {
     pub label: String,
     pub device_id: String,
@@ -180,4 +194,8 @@ pub struct AppState {
     pub camera_previews: Mutex<HashMap<String, CameraPreviewContext>>,
     /// Live watermark overlay state while a recording is active.
     pub watermark: Mutex<Option<WatermarkContext>>,
+    /// Screen-space bounds of the active recording target for the annotation overlay.
+    pub annotation_bounds: Mutex<Option<RegionRect>>,
+    /// Current live annotation tool state.
+    pub annotation: Mutex<Option<AnnotationState>>,
 }

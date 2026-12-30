@@ -161,13 +161,15 @@ mod imp {
 
 use std::path::Path;
 
+use crate::media::gif_encoder::GifEncoder;
 use crate::media::vfr_encoder::VfrEncoder;
 
-/// Encoder wrapper supporting constant frame rate (MediaTranscoder) and
-/// variable frame rate (Media Foundation Sink Writer) output.
+/// Encoder wrapper supporting constant frame rate (MediaTranscoder), variable
+/// frame rate (Media Foundation Sink Writer) and animated GIF output.
 pub enum MediaEncoder {
     Cfr(imp::MediaEncoder),
     Vfr(VfrEncoder),
+    Gif(GifEncoder),
 }
 
 impl MediaEncoder {
@@ -179,10 +181,15 @@ impl MediaEncoder {
         Ok(Self::Vfr(VfrEncoder::create(config, path)?))
     }
 
+    pub fn create_gif(config: EncoderConfig, path: &Path) -> AppResult<Self> {
+        Ok(Self::Gif(GifEncoder::create(config, path)?))
+    }
+
     pub fn config(&self) -> &EncoderConfig {
         match self {
             Self::Cfr(encoder) => encoder.config(),
             Self::Vfr(encoder) => encoder.config(),
+            Self::Gif(encoder) => encoder.config(),
         }
     }
 
@@ -190,6 +197,7 @@ impl MediaEncoder {
         match self {
             Self::Cfr(encoder) => encoder.send_video(bgra_bottom_up, timestamp_100ns),
             Self::Vfr(encoder) => encoder.send_video(bgra_bottom_up, timestamp_100ns),
+            Self::Gif(encoder) => encoder.send_video(bgra_bottom_up, timestamp_100ns),
         }
     }
 
@@ -197,6 +205,7 @@ impl MediaEncoder {
         match self {
             Self::Cfr(encoder) => encoder.send_audio(pcm_s16le_stereo),
             Self::Vfr(encoder) => encoder.send_audio(pcm_s16le_stereo),
+            Self::Gif(encoder) => encoder.send_audio(pcm_s16le_stereo),
         }
     }
 
@@ -204,6 +213,7 @@ impl MediaEncoder {
         match self {
             Self::Cfr(encoder) => encoder.finish(),
             Self::Vfr(encoder) => encoder.finish(),
+            Self::Gif(encoder) => encoder.finish(),
         }
     }
 }

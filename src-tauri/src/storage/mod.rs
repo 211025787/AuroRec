@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 pub use database::Database;
 pub use file_manager::{
-    check_disk_space, ensure_output_dir, sanitize_filename, temp_path_for, unique_output_path,
+    check_disk_space, ensure_output_dir, sanitize_filename, temp_path_for, unique_audio_path, unique_output_path,
 };
 pub use thumbnail::{save_thumbnail_rgb, thumbnail_data_url};
 
@@ -26,6 +26,9 @@ pub struct RecordingRecord {
     pub frame_rate: u32,
     pub format: String,
     pub audio_enabled: bool,
+    /// Path of the extra standalone audio file, when enabled.
+    #[serde(default)]
+    pub audio_file_path: Option<String>,
     /// ISO-8601 local timestamp.
     pub created_at: String,
 }

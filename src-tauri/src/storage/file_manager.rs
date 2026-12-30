@@ -25,28 +25,61 @@ pub fn build_output_filename(mode: RecordMode, dt: &DateTime<Local>) -> String {
     format!("{}_{}.mp4", format_timestamp(dt), mode_label(mode))
 }
 
-/// Resolve a unique output path inside `dir`, adding `_1`, `_2`… when needed.
-pub fn unique_output_path(dir: &Path, mode: RecordMode, dt: &DateTime<Local>) -> PathBuf {
+/// Resolve a unique output path inside `dir` for the given format extension.
+pub fn unique_output_path(dir: &Path, mode: RecordMode, dt: &DateTime<Local>, format: &str) -> PathBuf {
+    let ext = format.trim().to_ascii_lowercase();
+    let ext = if ext.is_empty() { "mp4".to_string() } else { ext };
     let base = format!("{}_{}", format_timestamp(dt), mode_label(mode));
-    let first = dir.join(format!("{base}.mp4"));
+    let first = dir.join(format!("{base}.{ext}"));
     if !first.exists() {
         return first;
     }
     for index in 1..10_000u32 {
-        let candidate = dir.join(format!("{base}_{index}.mp4"));
+        let candidate = dir.join(format!("{base}_{index}.{ext}"));
         if !candidate.exists() {
             return candidate;
         }
     }
-    dir.join(format!("{base}_{}.mp4", uuid::Uuid::new_v4().simple()))
+    dir.join(format!("{base}_{}.{ext}", uuid::Uuid::new_v4().simple()))
 }
 
 /// Temporary working file placed next to the final output so the final rename
-/// is atomic. Media Foundation infers the container from `ContainerEncodingProperties`,
-/// the `.tmp.mp4` suffix simply keeps tooling friendly.
+/// is atomic. MP4/MOV both use the ISO BMFF container, so the temp suffix is
+/// `.part.mp4`; GIF and standalone audio keep their own extension.
 pub fn temp_path_for(final_path: &Path) -> PathBuf {
     let stem = final_path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "recording".into());
-    final_path.with_file_name(format!("{stem}.part.mp4"))
+    let ext = final_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mp4")
+        .to_ascii_lowercase();
+    let temp_ext = match ext.as_str() {
+        "gif" => "gif",
+        "mp3" | "aac" | "wav" | "flac" => ext.as_str(),
+        _ => "mp4",
+    };
+    final_path.with_file_name(format!("{stem}.part.{temp_ext}"))
+}
+
+/// Sidecar path for the standalone audio export next to `video_path`.
+pub fn unique_audio_path(video_path: &Path, audio_ext: &str) -> PathBuf {
+    let ext = audio_ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    let dir = video_path.parent().unwrap_or_else(|| Path::new("."));
+    let stem = video_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "recording".into());
+    let first = dir.join(format!("{stem}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    for index in 1..10_000u32 {
+        let candidate = dir.join(format!("{stem}_{index}.{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{stem}_{}.{ext}", uuid::Uuid::new_v4().simple()))
 }
 
 /// Ensure the output directory exists and is writable.
@@ -86,7 +119,7 @@ pub fn cleanup_stale_temp_files(dir: &Path) {
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".part.mp4") {
+        if !name.contains(".part.") {
             continue;
         }
         let is_stale = entry
@@ -135,13 +168,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aurorec-files-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let dt = Local.with_ymd_and_hms(2026, 12, 15, 9, 8, 7).unwrap();
-        let first = unique_output_path(&dir, RecordMode::Fullscreen, &dt);
+        let first = unique_output_path(&dir, RecordMode::Fullscreen, &dt, "mp4");
         assert!(first.ends_with("2026-12-15_09-08-07_全屏.mp4"));
         std::fs::write(&first, b"x").unwrap();
-        let second = unique_output_path(&dir, RecordMode::Fullscreen, &dt);
+        let second = unique_output_path(&dir, RecordMode::Fullscreen, &dt, "mp4");
         assert!(second.ends_with("2026-12-15_09-08-07_全屏_1.mp4"));
         let temp = temp_path_for(&second);
         assert!(temp.ends_with("2026-12-15_09-08-07_全屏_1.part.mp4"));
+        let gif = unique_output_path(&dir, RecordMode::Fullscreen, &dt, "gif");
+        assert!(gif.ends_with("2026-12-15_09-08-07_全屏.gif"));
+        let gif_temp = temp_path_for(&gif);
+        assert!(gif_temp.ends_with("2026-12-15_09-08-07_全屏.part.gif"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

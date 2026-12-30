@@ -8,3 +8,4 @@ pub mod window;
 pub mod screenshot;
 pub mod watermark;
 pub mod update;
+pub mod annotation;

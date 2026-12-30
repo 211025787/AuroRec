@@ -14,7 +14,10 @@ use crate::audio::microphone::spawn_microphone_capture;
 use crate::audio::mixer::AudioQueue;
 use crate::audio::system_audio::spawn_system_capture;
 use crate::capture::{compute_output_dimensions, create_backend, resolve_target, CaptureBackend, CaptureConfig, FrameStore};
-use crate::config::{QualityPreset, RecordMode, RecordingPrefs, RegionRect, ResolutionPreset};
+use crate::config::{
+    normalize_audio_file_format, normalize_output_format, QualityPreset, RecordMode, RecordingPrefs, RegionRect,
+    ResolutionPreset,
+};
 use crate::core::event_manager::{
     emit_completed, emit_error, emit_paused, emit_resumed, emit_started, emit_state, emit_stopped, emit_tick,
     emit_warning, AudioLevelEvent, ErrorEvent, RecordingTick, StoppedEvent, WarningEvent,
@@ -28,13 +31,24 @@ use crate::media::synchronizer::{
 };
 use crate::state::AppState;
 use crate::storage::file_manager::cleanup_stale_temp_files;
+use crate::media::audio_export::{
+    audio_extension, audio_temp_wav_path, transcode_wav_to_format, AudioRecorder,
+};
 use crate::storage::{
-    check_disk_space, ensure_output_dir, save_thumbnail_rgb, temp_path_for, unique_output_path, Database,
-    RecordingRecord,
+    check_disk_space, ensure_output_dir, save_thumbnail_rgb, temp_path_for, unique_audio_path, unique_output_path,
+    Database, RecordingRecord,
 };
 
 fn default_true() -> bool {
     true
+}
+
+fn default_output_format() -> String {
+    "mp4".to_string()
+}
+
+fn default_audio_file_format() -> String {
+    "mp3".to_string()
 }
 
 /// Request payload sent by the recorder page (or derived from saved prefs).
@@ -49,6 +63,12 @@ pub struct StartRecordingRequest {
     pub fps: u32,
     pub resolution: ResolutionPreset,
     pub quality: QualityPreset,
+    #[serde(default = "default_output_format")]
+    pub output_format: String,
+    #[serde(default)]
+    pub save_audio_file: bool,
+    #[serde(default = "default_audio_file_format")]
+    pub audio_file_format: String,
     #[serde(default = "default_true")]
     pub system_audio: bool,
     #[serde(default)]
@@ -86,6 +106,9 @@ impl StartRecordingRequest {
             fps: prefs.fps,
             resolution: prefs.resolution,
             quality: prefs.quality,
+            output_format: normalize_output_format(&prefs.output_format),
+            save_audio_file: prefs.save_audio_file,
+            audio_file_format: normalize_audio_file_format(&prefs.audio_file_format),
             system_audio: prefs.system_audio,
             microphone: prefs.microphone,
             system_device_id: prefs.system_device_id.clone(),
@@ -108,10 +131,14 @@ struct ActiveSession {
     mode: RecordMode,
     final_path: PathBuf,
     temp_path: PathBuf,
+    format: String,
     width: u32,
     height: u32,
     fps: u32,
     audio_enabled: bool,
+    audio_recorder: Option<Arc<Mutex<Option<AudioRecorder>>>>,
+    audio_final_path: Option<PathBuf>,
+    audio_format: String,
     started_at: DateTime<Local>,
     backend: Box<dyn CaptureBackend>,
     store: Arc<FrameStore>,
@@ -320,10 +347,27 @@ impl RecordingManager {
         let variable_fps = requested_fps == crate::config::VARIABLE_FPS;
         let nominal_fps = if variable_fps { 60 } else { requested_fps };
         let mut fps = nominal_fps;
+        let output_format = normalize_output_format(&req.output_format);
+        let audio_file_format = normalize_audio_file_format(&req.audio_file_format);
         let resolved = resolve_target(req.mode, req.monitor_id.as_deref(), req.window_id, req.region)?;
-        let (out_w, out_h) = compute_output_dimensions(resolved.source_width, resolved.source_height, req.resolution);
+        if let Some(state) = app.try_state::<AppState>() {
+            // Screen-space bounds of the recording target for the annotation overlay.
+            *state.annotation_bounds.lock() = Some(RegionRect {
+                x: resolved.click_map.origin_x.round() as i32,
+                y: resolved.click_map.origin_y.round() as i32,
+                width: resolved.source_width,
+                height: resolved.source_height,
+            });
+        }
+        let (mut out_w, mut out_h) =
+            compute_output_dimensions(resolved.source_width, resolved.source_height, req.resolution);
+        if output_format == "gif" {
+            let (cw, ch) = cap_gif_dimensions(out_w, out_h);
+            out_w = cw;
+            out_h = ch;
+        }
         let started_at = Local::now();
-        let final_path = unique_output_path(&output_dir, req.mode, &started_at);
+        let final_path = unique_output_path(&output_dir, req.mode, &started_at, &output_format);
         let temp_path = temp_path_for(&final_path);
         let record_id = uuid::Uuid::new_v4().to_string();
         let audio_enabled = req.system_audio || req.microphone;
@@ -344,32 +388,44 @@ impl RecordingManager {
         };
         let mut encoder_instance = None;
         let mut last_error: Option<AppError> = None;
-        for candidate in candidates {
-            let bitrate = compute_bitrate(out_w, out_h, candidate, req.quality);
-            let encoder_config = EncoderConfig::new(out_w, out_h, candidate, bitrate, audio_enabled);
-            let created = if variable_fps {
-                MediaEncoder::create_variable(encoder_config, &temp_path)
-            } else {
-                MediaEncoder::create(encoder_config, &temp_path)
-            };
-            match created {
-                Ok(encoder) => {
-                    if candidate != nominal_fps {
-                        fps = candidate;
-                        let message = if variable_fps {
-                            format!("当前显卡编码器不支持 60 帧基准，已切换为 {candidate} 帧基准的可变帧率录制")
-                        } else {
-                            format!("当前显卡编码器不支持 {requested_fps} 帧，已自动切换为 {candidate} 帧录制")
-                        };
-                        tracing::warn!("{message}");
-                        emit_warning(app, &WarningEvent { code: "fps-fallback".into(), message });
-                    }
-                    encoder_instance = Some(encoder);
-                    break;
-                }
+        if output_format == "gif" {
+            let gif_fps = if variable_fps { 60 } else { fps };
+            let encoder_config = EncoderConfig::new(out_w, out_h, gif_fps, 1_000_000, false);
+            match MediaEncoder::create_gif(encoder_config, &temp_path) {
+                Ok(encoder) => encoder_instance = Some(encoder),
                 Err(error) => {
                     let _ = std::fs::remove_file(&temp_path);
                     last_error = Some(error);
+                }
+            }
+        } else {
+            for candidate in candidates {
+                let bitrate = compute_bitrate(out_w, out_h, candidate, req.quality);
+                let encoder_config = EncoderConfig::new(out_w, out_h, candidate, bitrate, audio_enabled);
+                let created = if variable_fps {
+                    MediaEncoder::create_variable(encoder_config, &temp_path)
+                } else {
+                    MediaEncoder::create(encoder_config, &temp_path)
+                };
+                match created {
+                    Ok(encoder) => {
+                        if candidate != nominal_fps {
+                            fps = candidate;
+                            let message = if variable_fps {
+                                format!("当前显卡编码器不支持 60 帧基准，已切换为 {candidate} 帧基准的可变帧率录制")
+                            } else {
+                                format!("当前显卡编码器不支持 {requested_fps} 帧，已自动切换为 {candidate} 帧录制")
+                            };
+                            tracing::warn!("{message}");
+                            emit_warning(app, &WarningEvent { code: "fps-fallback".into(), message });
+                        }
+                        encoder_instance = Some(encoder);
+                        break;
+                    }
+                    Err(error) => {
+                        let _ = std::fs::remove_file(&temp_path);
+                        last_error = Some(error);
+                    }
                 }
             }
         }
@@ -467,6 +523,28 @@ impl RecordingManager {
             }
         }
 
+        // --- Optional standalone audio export (streams PCM into a temp WAV) --------
+        let mut audio_recorder: Option<Arc<Mutex<Option<AudioRecorder>>>> = None;
+        let mut audio_final_path: Option<PathBuf> = None;
+        if req.save_audio_file && audio_enabled {
+            let wav_temp = audio_temp_wav_path(&final_path);
+            match AudioRecorder::create(&wav_temp) {
+                Ok(recorder) => {
+                    audio_recorder = Some(Arc::new(Mutex::new(Some(recorder))));
+                    audio_final_path = Some(unique_audio_path(&final_path, audio_extension(&audio_file_format)));
+                }
+                Err(error) => {
+                    let message = format!("无法创建额外音频文件：{error}");
+                    tracing::warn!("{message}");
+                    emit_warning(app, &WarningEvent { code: "audio-export-failed".into(), message });
+                }
+            }
+        } else if req.save_audio_file && !audio_enabled {
+            let message = "未开启系统声音或麦克风，已跳过额外音频文件导出".to_string();
+            tracing::warn!("{message}");
+            emit_warning(app, &WarningEvent { code: "audio-export-skipped".into(), message });
+        }
+
         // --- Frame ticker + audio mixer (shared pause-aware clock) ------------------
         let mut worker_threads: Vec<JoinHandle<()>> = Vec::new();
         worker_threads.push(spawn_video_ticker(
@@ -492,6 +570,7 @@ impl RecordingManager {
             worker_threads.push(spawn_audio_mixer(
                 sources,
                 encoder.clone(),
+                audio_recorder.clone(),
                 pause.clone(),
                 stop.clone(),
                 fatal.clone(),
@@ -513,10 +592,14 @@ impl RecordingManager {
             mode: req.mode,
             final_path,
             temp_path,
+            format: output_format,
             width: out_w,
             height: out_h,
             fps: if variable_fps { crate::config::VARIABLE_FPS } else { fps },
             audio_enabled,
+            audio_recorder,
+            audio_final_path,
+            audio_format: audio_file_format,
             started_at,
             backend,
             store,
@@ -738,6 +821,66 @@ fn spawn_supervisor(
         .unwrap_or_else(|_| thread::spawn(|| {}))
 }
 
+/// GIF files are large; cap their dimensions so animation encoding stays fast.
+fn cap_gif_dimensions(width: u32, height: u32) -> (u32, u32) {
+    const MAX_W: u32 = 960;
+    const MAX_H: u32 = 720;
+    if width <= MAX_W && height <= MAX_H {
+        return (width.max(2), height.max(2));
+    }
+    let scale = (MAX_W as f64 / width.max(1) as f64).min(MAX_H as f64 / height.max(1) as f64);
+    let w = ((width as f64 * scale).round() as u32).max(2);
+    let h = ((height as f64 * scale).round() as u32).max(2);
+    (w & !1, h & !1)
+}
+
+fn finalize_audio_export(app: &AppHandle, active: &mut ActiveSession) -> Option<String> {
+    let recorder = active.audio_recorder.take()?.lock().take()?;
+    let final_audio = active.audio_final_path.clone()?;
+    let wav_path = match recorder.finish() {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::warn!("failed to finalize standalone audio: {error}");
+            return None;
+        }
+    };
+    let result: AppResult<PathBuf> = if active.audio_format == "wav" {
+        let _ = std::fs::remove_file(&final_audio);
+        std::fs::rename(&wav_path, &final_audio)
+            .map(|_| final_audio.clone())
+            .map_err(AppError::from)
+    } else {
+        let ext = audio_extension(&active.audio_format);
+        let temp_audio = final_audio.with_extension(format!("part.{ext}"));
+        let converted = transcode_wav_to_format(&wav_path, &temp_audio, &active.audio_format);
+        let _ = std::fs::remove_file(&wav_path);
+        match converted {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&final_audio);
+                std::fs::rename(&temp_audio, &final_audio)
+                    .map(|_| final_audio.clone())
+                    .map_err(|error| {
+                        let _ = std::fs::remove_file(&temp_audio);
+                        AppError::msg(format!("保存音频文件失败：{error}"))
+                    })
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&temp_audio);
+                Err(error)
+            }
+        }
+    };
+    match result {
+        Ok(path) => Some(path.to_string_lossy().into_owned()),
+        Err(error) => {
+            let message = format!("额外音频文件保存失败：{error}");
+            tracing::warn!("{message}");
+            emit_warning(app, &WarningEvent { code: "audio-export-failed".into(), message });
+            None
+        }
+    }
+}
+
 /// Flush the encoder, move the temp file to its final name, create a thumbnail
 /// and persist the record in SQLite.
 fn finalize_active(app: &AppHandle, active: &mut ActiveSession) -> AppResult<RecordingRecord> {
@@ -772,11 +915,12 @@ fn finalize_active(app: &AppHandle, active: &mut ActiveSession) -> AppResult<Rec
         }
     }
 
+    let audio_file_path = finalize_audio_export(app, active);
     let filename = active
         .final_path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "recording.mp4".into());
+        .unwrap_or_else(|| format!("recording.{}", active.format));
     let record = RecordingRecord {
         id: active.record_id.clone(),
         filename,
@@ -787,8 +931,9 @@ fn finalize_active(app: &AppHandle, active: &mut ActiveSession) -> AppResult<Rec
         width: active.width,
         height: active.height,
         frame_rate: active.fps,
-        format: "mp4".into(),
-        audio_enabled: active.audio_enabled,
+        format: active.format.clone(),
+        audio_enabled: active.audio_enabled && active.format != "gif",
+        audio_file_path,
         created_at: active.started_at.to_rfc3339(),
     };
 
@@ -796,14 +941,15 @@ fn finalize_active(app: &AppHandle, active: &mut ActiveSession) -> AppResult<Rec
         tracing::warn!("failed to insert recording record: {error}");
     }
     tracing::info!(
-        "recording saved: {} ({} bytes, {}s, {}x{}@{}fps, mode {})",
+        "recording saved: {} ({} bytes, {}s, {}x{}@{}fps, mode {}, format {})",
         active.final_path.display(),
         record.file_size,
         record.duration,
         record.width,
         record.height,
         record.frame_rate,
-        active.mode.label()
+        active.mode.label(),
+        active.format
     );
     let _ = app;
     Ok(record)
@@ -821,6 +967,12 @@ pub fn remove_recording_files(record: &RecordingRecord) {
         let thumb_path = Path::new(thumb);
         if thumb_path.exists() {
             let _ = std::fs::remove_file(thumb_path);
+        }
+    }
+    if let Some(audio) = &record.audio_file_path {
+        let audio_path = Path::new(audio);
+        if audio_path.exists() {
+            let _ = std::fs::remove_file(audio_path);
         }
     }
 }

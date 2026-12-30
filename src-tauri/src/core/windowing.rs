@@ -27,6 +27,7 @@ pub const LONG_MASK_LABEL: &str = "long-mask";
 pub const LONG_PREVIEW_LABEL: &str = "long-preview";
 pub const IMMERSIVE_LABEL: &str = "shot-immersive";
 pub const WATERMARK_LABEL: &str = "watermark-overlay";
+pub const ANNOTATE_LABEL: &str = "annotate";
 
 const LONG_PREVIEW_WIDTH: f64 = 236.0;
 const LONG_PREVIEW_HEIGHT: f64 = 500.0;
@@ -37,7 +38,11 @@ const SHOT_OVERLAY_WIDTH: f64 = 360.0;
 const SHOT_OVERLAY_HEIGHT: f64 = 64.0;
 
 /// Floating toolbar window logical size (capsule + 2px transparent edge).
-const TOOLBAR_WIDTH: f64 = 194.0;
+/// The toolbar window keeps its full expanded width at all times so expanding
+/// and collapsing is a pure GPU/CSS animation with zero window resizes. The
+/// collapsed transparent left area passes mouse input through via a watcher.
+const TOOLBAR_WIDTH: f64 = 536.0;
+const TOOLBAR_COLLAPSED_WIDTH: f64 = 224.0;
 const TOOLBAR_HEIGHT: f64 = 40.0;
 /// Gap from the primary monitor's right edge and bottom edge (above taskbar).
 const TOOLBAR_RIGHT_MARGIN: f64 = 16.0;
@@ -258,8 +263,10 @@ pub fn destroy_auxiliary_windows(app: &AppHandle, keep_toolbar: bool) {
         IMMERSIVE_LABEL,
         SCREENSHOT_PICKER_LABEL,
         REGION_SELECTOR_LABEL,
+        ANNOTATE_LABEL,
     ];
     if !keep_toolbar {
+        stop_toolbar_watcher();
         if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
             let _ = toolbar.destroy();
         }
@@ -1497,6 +1504,58 @@ pub fn minimize_main_window(app: &AppHandle) {
     }
 }
 
+static TOOLBAR_WATCHER_STOP: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> =
+    std::sync::Mutex::new(None);
+static TOOLBAR_EXPANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn stop_toolbar_watcher() {
+    if let Ok(mut guard) = TOOLBAR_WATCHER_STOP.lock() {
+        if let Some(stop) = guard.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+    TOOLBAR_EXPANDED.store(false, Ordering::Relaxed);
+}
+
+/// The toolbar window is a fixed-width transparent host; when collapsed, its
+/// left transparent region should let clicks pass through to apps underneath.
+fn start_toolbar_watcher(app: &AppHandle) {
+    stop_toolbar_watcher();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Ok(mut guard) = TOOLBAR_WATCHER_STOP.lock() {
+        *guard = Some(stop.clone());
+    }
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("aurorec-toolbar-input".into())
+        .spawn(move || {
+            let mut last_ignore: Option<bool> = None;
+            while !stop.load(Ordering::Relaxed) {
+                let Some(window) = app.get_webview_window(TOOLBAR_LABEL) else {
+                    break;
+                };
+                let ignore = if TOOLBAR_EXPANDED.load(Ordering::Relaxed) {
+                    false
+                } else {
+                    (|| -> Option<bool> {
+                        let hwnd = window.hwnd().ok()?;
+                        let (wx, _wy, ww, _wh) = platform::window_outer_rect(hwnd.0 as isize as i64)?;
+                        let (cx, _cy) = platform::cursor_position()?;
+                        let scale = window.scale_factor().ok().unwrap_or(1.0);
+                        let capsule_left = wx as f64 + ww as f64 - (TOOLBAR_COLLAPSED_WIDTH + 2.0) * scale;
+                        Some((cx as f64) < capsule_left)
+                    })()
+                    .unwrap_or(false)
+                };
+                if last_ignore != Some(ignore) {
+                    last_ignore = Some(ignore);
+                    let _ = window.set_ignore_cursor_events(ignore);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        });
+}
+
 /// Called once the pipeline is recording: reveal the floating toolbar.
 /// The main window is minimized earlier, before capture starts.
 pub fn on_recording_started(app: &AppHandle) {
@@ -1506,8 +1565,81 @@ pub fn on_recording_started(app: &AppHandle) {
             return;
         }
     }
+    TOOLBAR_EXPANDED.store(false, Ordering::Relaxed);
     if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
         let _ = toolbar.show();
+        let _ = toolbar.set_ignore_cursor_events(false);
+    }
+    start_toolbar_watcher(app);
+    hide_annotation_overlay(app);
+}
+
+/// Ensure the transparent annotation overlay covers the current recording target.
+pub fn show_annotation_overlay(app: &AppHandle) -> AppResult<()> {
+    if let Some(window) = app.get_webview_window(ANNOTATE_LABEL) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let bounds = app
+        .try_state::<AppState>()
+        .and_then(|state| *state.annotation_bounds.lock())
+        .or_else(|| {
+            app.primary_monitor().ok().flatten().map(|monitor| {
+                let size = monitor.size();
+                let position = monitor.position();
+                RegionRect { x: position.x, y: position.y, width: size.width, height: size.height }
+            })
+        })
+        .unwrap_or(RegionRect { x: 0, y: 0, width: 960, height: 600 });
+    let window = WebviewWindowBuilder::new(app, ANNOTATE_LABEL, WebviewUrl::App("index.html".into()))
+        .title("AuroRec 标注")
+        .additional_browser_args(WEBVIEW_MEMORY_ARGS)
+        .inner_size(64.0, 64.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(false)
+        .skip_taskbar(true)
+        .focused(true)
+        .visible(false)
+        .build()?;
+    let _ = window.set_position(PhysicalPosition::new(bounds.x, bounds.y));
+    let _ = window.set_size(PhysicalSize::new(bounds.width.max(16), bounds.height.max(16)));
+    let _ = window.show();
+    let _ = window.set_focus();
+    // Keep the always-on-top recording toolbar above the annotation canvas.
+    if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
+        let _ = toolbar.show();
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = toolbar.hwnd() {
+            let _ = platform::set_window_topmost(hwnd.0 as isize as i64, true);
+        }
+    }
+    Ok(())
+}
+
+pub fn hide_annotation_overlay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(ANNOTATE_LABEL) {
+        let _ = window.destroy();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.annotation.lock() = None;
+    }
+}
+
+/// Toggle the toolbar's expanded annotation palette. The window itself never
+/// resizes: the capsule width/opacity transition is handled in CSS, and the
+/// click-through watcher stops ignoring mouse input while expanded.
+pub fn set_toolbar_expanded(app: &AppHandle, expanded: bool) {
+    TOOLBAR_EXPANDED.store(expanded, Ordering::Relaxed);
+    if expanded {
+        if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
+            let _ = toolbar.set_ignore_cursor_events(false);
+        }
     }
 }
 
@@ -1515,6 +1647,11 @@ pub fn on_recording_started(app: &AppHandle) {
 /// bring the main window back so the completion page can be shown.
 pub fn on_recording_ended(app: &AppHandle) {
     crate::core::highlight::clear_highlight();
+    stop_toolbar_watcher();
+    hide_annotation_overlay(app);
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.annotation_bounds.lock() = None;
+    }
     if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
         let _ = toolbar.destroy();
     }

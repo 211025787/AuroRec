@@ -57,9 +57,20 @@ export function CompletionView({ record, onAgain }: CompletionViewProps) {
           <span className="tabular">{formatBytes(record.fileSize)}</span>
           <span className="dot-sep" />
           <span>
-            {record.width}×{record.height} · {record.frameRate > 0 ? `${record.frameRate} FPS` : "可变帧率"}
+            {record.width}×{record.height} ·{" "}
+            {record.format === "gif"
+              ? "GIF 动图"
+              : record.frameRate > 0
+                ? `${record.frameRate} FPS`
+                : "可变帧率"}
           </span>
         </div>
+
+        {record.audioFilePath ? (
+          <div className="completion-audio" title={record.audioFilePath}>
+            额外音频：{record.audioFilePath.split(/[\\/]/).pop()}
+          </div>
+        ) : null}
 
         <div className="completion-actions">
           <Button variant="primary" size="lg" onClick={play}>

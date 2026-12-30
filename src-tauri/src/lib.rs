@@ -72,6 +72,8 @@ pub fn run() {
             commands::library::rename_recording,
             commands::library::open_recording,
             commands::library::reveal_recording,
+            commands::library::open_recording_audio,
+            commands::library::reveal_recording_audio,
             commands::library::get_thumbnail,
             commands::window::window_minimize,
             commands::window::window_toggle_maximize,
@@ -117,6 +119,10 @@ pub fn run() {
             commands::watermark::set_watermark_interactive,
             commands::watermark::update_watermark_rotation,
             commands::watermark::save_watermark_geometry,
+            commands::annotation::get_annotation_context,
+            commands::annotation::set_annotation_state,
+            commands::annotation::annotation_command,
+            commands::annotation::set_toolbar_expanded,
             commands::screenshot::long_screenshot_action,
             commands::screenshot::get_screenshots,
             commands::screenshot::get_screenshot_image,
@@ -235,6 +241,8 @@ fn setup_app(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         last_completion: Mutex::new(None),
         camera_previews: Mutex::new(std::collections::HashMap::new()),
         watermark: Mutex::new(None),
+        annotation_bounds: Mutex::new(None),
+        annotation: Mutex::new(None),
     });
 
     if !loaded {

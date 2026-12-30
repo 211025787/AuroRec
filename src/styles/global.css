@@ -2167,14 +2167,16 @@ html[data-surface="toolbar"] #root {
   padding: 2px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   background: transparent;
   font-family: var(--font-sans);
 }
 
 .toolbar-capsule {
-  width: 100%;
+  width: 224px;
   height: 36px;
+  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
   border-radius: 18px;
   background: rgba(28, 28, 30, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -6106,4 +6108,176 @@ html[data-surface="watermark-overlay"] #root {
 
 .update-actions {
   margin-top: 4px;
+}
+
+/* Audio export format row */
+.audio-format-field {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider);
+}
+
+.completion-audio {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Recording annotation toolbar (expanded state) */
+.toolbar-capsule {
+  overflow: hidden;
+}
+
+.toolbar-capsule.expanded {
+  width: 100%;
+}
+
+.toolbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 0;
+  margin-left: -7px;
+  opacity: 0;
+  transform: translateX(8px);
+  overflow: hidden;
+  pointer-events: none;
+  flex-shrink: 0;
+  transition:
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width, opacity, transform;
+}
+
+.toolbar-capsule.expanded .toolbar-tools {
+  width: 296px;
+  margin-left: 0;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.toolbar-tool-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.78);
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+  flex-shrink: 0;
+}
+
+.toolbar-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.toolbar-tool-btn.active {
+  background: rgba(10, 132, 255, 0.92);
+  color: #fff;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.toolbar-colors {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.toolbar-color {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.toolbar-color:hover {
+  transform: scale(1.12);
+}
+
+.toolbar-color.active {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
+.toolbar-btn.annotation-toggle.active {
+  background: rgba(10, 132, 255, 0.92);
+  color: #fff;
+}
+
+/* Screen annotation overlay */
+html[data-surface="annotate"],
+html[data-surface="annotate"] body,
+html[data-surface="annotate"] #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.annotate-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.annotate-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  background: transparent;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.annotate-canvas.tool-text {
+  cursor: text;
+}
+
+.annotate-canvas.tool-eraser {
+  cursor: cell;
+}
+
+.annotate-text-wrap {
+  position: absolute;
+  z-index: 2;
+}
+
+.annotate-text-input {
+  height: 32px;
+  padding: 2px 4px;
+  border: 1px dashed currentColor;
+  border-radius: 4px;
+  outline: none;
+  background: rgba(0, 0, 0, 0.06);
+  font-size: 22px;
+  font-weight: 600;
+  font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+  caret-color: currentColor;
+}
+
+.annotate-text-input::placeholder {
+  color: currentColor;
+  opacity: 0.5;
+  font-weight: 500;
 }

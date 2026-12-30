@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS recordings (
     frame_rate      INTEGER DEFAULT 30,
     format          TEXT DEFAULT 'mp4',
     audio_enabled   INTEGER DEFAULT 0,
+    audio_path      TEXT,
     created_at      TEXT NOT NULL
 );
 
@@ -56,6 +57,8 @@ impl Database {
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
         conn.execute_batch(SCHEMA)?;
+        // Existing databases created before standalone audio export lack this column.
+        let _ = conn.execute("ALTER TABLE recordings ADD COLUMN audio_path TEXT", []);
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -67,7 +70,7 @@ impl Database {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT id, filename, file_path, thumbnail_path, duration, file_size, width, height, \
-             frame_rate, format, audio_enabled, created_at FROM recordings \
+             frame_rate, format, audio_enabled, created_at, audio_path FROM recordings \
              ORDER BY created_at DESC, rowid DESC",
         )?;
         let rows = stmt.query_map([], row_to_record)?;
@@ -83,7 +86,7 @@ impl Database {
         let record = conn
             .query_row(
                 "SELECT id, filename, file_path, thumbnail_path, duration, file_size, width, height, \
-                 frame_rate, format, audio_enabled, created_at FROM recordings WHERE id = ?1",
+                 frame_rate, format, audio_enabled, created_at, audio_path FROM recordings WHERE id = ?1",
                 params![id],
                 row_to_record,
             )
@@ -95,8 +98,8 @@ impl Database {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO recordings (id, filename, file_path, thumbnail_path, duration, file_size, \
-             width, height, frame_rate, format, audio_enabled, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             width, height, frame_rate, format, audio_enabled, created_at, audio_path) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 record.id,
                 record.filename,
@@ -110,6 +113,7 @@ impl Database {
                 record.format,
                 if record.audio_enabled { 1i64 } else { 0i64 },
                 record.created_at,
+                record.audio_file_path,
             ],
         )?;
         Ok(())
@@ -129,6 +133,15 @@ impl Database {
         conn.execute(
             "UPDATE recordings SET filename = ?2, file_path = ?3 WHERE id = ?1",
             params![id, filename, file_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_recording_audio_path(&self, id: &str, audio_path: Option<&str>) -> AppResult<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE recordings SET audio_path = ?2 WHERE id = ?1",
+            params![id, audio_path],
         )?;
         Ok(())
     }
@@ -258,6 +271,7 @@ fn row_to_record(row: &Row<'_>) -> rusqlite::Result<RecordingRecord> {
         format: row.get(9)?,
         audio_enabled: audio_enabled != 0,
         created_at: row.get(11)?,
+        audio_file_path: row.get(12)?,
     })
 }
 
@@ -283,6 +297,7 @@ mod tests {
             frame_rate: 30,
             format: "mp4".to_string(),
             audio_enabled: true,
+            audio_file_path: None,
             created_at: "2026-12-15T21:30:00+08:00".to_string(),
         }
     }

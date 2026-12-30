@@ -1,9 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Film, FolderOpen, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Check, FileAudio, Film, FolderOpen, Pencil, Play, RefreshCw, Trash2, Volume2 } from "lucide-react";
 import type { RecordingRecord } from "../../types";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useUiStore, toast } from "../../stores/uiStore";
-import { deleteRecordings, openRecording, renameRecording, revealRecording } from "../../services/library";
+import {
+  deleteRecordings,
+  openRecording,
+  openRecordingAudio,
+  renameRecording,
+  revealRecording,
+  revealRecordingAudio,
+} from "../../services/library";
 import { formatBytes, formatDateTime, formatDuration } from "../../utils/format";
 import { errorText } from "../../utils/errors";
 import { Button } from "../../components/Button/Button";
@@ -40,6 +47,14 @@ export function RecordingsPage() {
 
   const handleReveal = (record: RecordingRecord) => {
     void revealRecording(record.id).catch((error) => toast(errorText(error), "error"));
+  };
+
+  const handleOpenAudio = (record: RecordingRecord) => {
+    void openRecordingAudio(record.id).catch((error) => toast(errorText(error), "error"));
+  };
+
+  const handleRevealAudio = (record: RecordingRecord) => {
+    void revealRecordingAudio(record.id).catch((error) => toast(errorText(error), "error"));
   };
 
   const allSelected = recordings.length > 0 && selectedIds.size === recordings.length;
@@ -176,6 +191,8 @@ export function RecordingsPage() {
               onPreview={() => setPreview(record)}
               onOpen={() => handleOpen(record)}
               onReveal={() => handleReveal(record)}
+              onOpenAudio={() => handleOpenAudio(record)}
+              onRevealAudio={() => handleRevealAudio(record)}
               onRename={() => setRenameTarget(record)}
               onDelete={() => setDeleteTargets([record])}
             />
@@ -199,18 +216,39 @@ export function RecordingsPage() {
                 <MetaItem
                   label="分辨率 · 帧率"
                   value={`${preview.width}×${preview.height} · ${
-                    preview.frameRate > 0 ? `${preview.frameRate} FPS` : "可变帧率"
+                    preview.format === "gif" ? "GIF 动图" : preview.frameRate > 0 ? `${preview.frameRate} FPS` : "可变帧率"
                   }`}
                 />
                 <MetaItem label="音频" value={preview.audioEnabled ? "已包含音频" : "无音频"} />
                 <MetaItem label="格式" value={preview.format.toUpperCase()} />
+                {preview.audioFilePath ? (
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <MetaItem
+                      label="额外音频文件"
+                      value={preview.audioFilePath.split(/[\\/]/).pop() ?? preview.audioFilePath}
+                      title={preview.audioFilePath}
+                    />
+                  </div>
+                ) : null}
                 <div style={{ gridColumn: "1 / -1" }}>
                   <MetaItem label="保存位置" value={preview.filePath} title={preview.filePath} />
                 </div>
               </div>
             </div>
             <div className="modal-actions" style={{ justifyContent: "space-between" }}>
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {preview.audioFilePath ? (
+                  <>
+                    <Button variant="secondary" size="sm" onClick={() => handleOpenAudio(preview)}>
+                      <Volume2 size={13} />
+                      播放音频
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => handleRevealAudio(preview)}>
+                      <FileAudio size={13} />
+                      显示音频
+                    </Button>
+                  </>
+                ) : null}
                 <Button
                   variant="secondary"
                   size="sm"
@@ -305,6 +343,8 @@ function RecordingCard({
   onPreview,
   onOpen,
   onReveal,
+  onOpenAudio,
+  onRevealAudio,
   onRename,
   onDelete,
 }: {
@@ -315,6 +355,8 @@ function RecordingCard({
   onPreview: () => void;
   onOpen: () => void;
   onReveal: () => void;
+  onOpenAudio: () => void;
+  onRevealAudio: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
@@ -366,6 +408,16 @@ function RecordingCard({
           <button type="button" className="recording-action" title="在文件夹中显示" onClick={onReveal}>
             <FolderOpen size={14} />
           </button>
+          {record.audioFilePath ? (
+            <>
+              <button type="button" className="recording-action" title="播放音频" onClick={onOpenAudio}>
+                <Volume2 size={14} />
+              </button>
+              <button type="button" className="recording-action" title="在文件夹中显示音频" onClick={onRevealAudio}>
+                <FileAudio size={14} />
+              </button>
+            </>
+          ) : null}
           <span className="recording-action-spacer" />
           <button type="button" className="recording-action" title="重命名" onClick={onRename}>
             <Pencil size={14} />
@@ -388,13 +440,13 @@ function RenameModal({
   onClose: () => void;
   onRenamed: (updated: RecordingRecord) => void;
 }) {
-  const baseName = target.filename.replace(/\.mp4$/i, "");
+  const baseName = target.filename.replace(/\.(mp4|mov|gif)$/i, "");
   const [value, setValue] = useState(baseName);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setValue(target.filename.replace(/\.mp4$/i, ""));
+    setValue(target.filename.replace(/\.(mp4|mov|gif)$/i, ""));
     setError(null);
   }, [target.id]);
 

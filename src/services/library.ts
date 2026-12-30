@@ -14,4 +14,8 @@ export const openRecording = (id: string) => invoke<void>("open_recording", { id
 
 export const revealRecording = (id: string) => invoke<void>("reveal_recording", { id });
 
+export const openRecordingAudio = (id: string) => invoke<void>("open_recording_audio", { id });
+
+export const revealRecordingAudio = (id: string) => invoke<void>("reveal_recording_audio", { id });
+
 export const getThumbnail = (id: string) => invoke<string | null>("get_thumbnail", { id });

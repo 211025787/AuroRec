@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 
 use crate::audio::mixer::{mix_block, AudioQueue, STEREO_SAMPLES_PER_BLOCK};
 use crate::capture::FrameStore;
+use crate::media::audio_export::AudioRecorder;
 use crate::config::QualityPreset;
 use crate::media::encoder::MediaEncoder;
 
@@ -304,6 +305,7 @@ pub fn spawn_variable_video_ticker(
 pub fn spawn_audio_mixer(
     sources: Vec<Arc<AudioQueue>>,
     encoder: Arc<Mutex<Option<MediaEncoder>>>,
+    audio_recorder: Option<Arc<Mutex<Option<AudioRecorder>>>>,
     pause: Arc<PauseTracker>,
     stop: Arc<AtomicBool>,
     fatal: Arc<FatalFlags>,
@@ -360,6 +362,15 @@ pub fn spawn_audio_mixer(
                 if let Some(message) = failure {
                     fatal.report(FatalInfo { code: "encoder-error".into(), message: format!("音频编码异常：{message}") });
                     break;
+                }
+                if let Some(recorder_arc) = &audio_recorder {
+                    let mut guard = recorder_arc.lock();
+                    if let Some(recorder) = guard.as_mut() {
+                        if let Err(error) = recorder.write(&pcm) {
+                            tracing::warn!("failed to write standalone audio file: {error}");
+                            *guard = None;
+                        }
+                    }
                 }
                 if let Some(callback) = &on_levels {
                     if last_level_emit.elapsed() >= Duration::from_millis(70) {

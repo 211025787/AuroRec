@@ -11,6 +11,7 @@ import { LongPreview } from "./components/LongPreview/LongPreview";
 import { ImmersiveEditor } from "./pages/ImmersiveEditor/ImmersiveEditor";
 import { CameraPreview } from "./pages/CameraPreview/CameraPreview";
 import { WatermarkOverlay } from "./pages/WatermarkOverlay/WatermarkOverlay";
+import { AnnotationOverlay } from "./pages/AnnotationOverlay/AnnotationOverlay";
 import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/animations.css";
@@ -30,7 +31,13 @@ document.documentElement.dataset.surface = label;
 const container = document.getElementById("root")!;
 const root = ReactDOM.createRoot(container);
 
-if (label === "watermark-overlay") {
+if (label === "annotate") {
+  root.render(
+    <React.StrictMode>
+      <AnnotationOverlay />
+    </React.StrictMode>,
+  );
+} else if (label === "watermark-overlay") {
   root.render(
     <React.StrictMode>
       <WatermarkOverlay />

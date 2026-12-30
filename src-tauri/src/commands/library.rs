@@ -60,16 +60,33 @@ pub async fn rename_recording(app: AppHandle, id: String, new_name: String) -> A
     let cleaned = sanitize_filename(&new_name);
     let base = {
         let lower = cleaned.to_ascii_lowercase();
-        if lower.ends_with(".mp4") {
-            cleaned[..cleaned.len() - 4].trim().trim_end_matches(['.', ' ']).to_string()
-        } else {
-            cleaned.trim().trim_end_matches(['.', ' ']).to_string()
+        let mut stripped = None;
+        for ext in [".mp4", ".mov", ".gif"] {
+            if lower.ends_with(ext) {
+                stripped = Some(cleaned[..cleaned.len() - ext.len()].to_string());
+                break;
+            }
         }
+        stripped
+            .unwrap_or(cleaned)
+            .trim()
+            .trim_end_matches(['.', ' '])
+            .to_string()
     };
     if base.is_empty() {
         return Err(AppError::msg("文件名不能为空"));
     }
-    let new_filename = format!("{base}.mp4");
+    let ext = std::path::Path::new(&record.filename)
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_ascii_lowercase())
+        .filter(|value| matches!(value.as_str(), "mp4" | "mov" | "gif"))
+        .unwrap_or_else(|| match record.format.to_ascii_lowercase().as_str() {
+            "mov" => "mov".to_string(),
+            "gif" => "gif".to_string(),
+            _ => "mp4".to_string(),
+        });
+    let new_filename = format!("{base}.{ext}");
     if new_filename == record.filename {
         return Ok(record);
     }
@@ -91,9 +108,43 @@ pub async fn rename_recording(app: AppHandle, id: String, new_name: String) -> A
         let _ = std::fs::rename(&new_path, &old_path);
         return Err(error.into());
     }
+    // Keep the optional standalone audio sidecar in sync with the new name.
+    let mut new_audio_path: Option<String> = None;
+    let mut renamed_audio: Option<(PathBuf, PathBuf)> = None;
+    if let Some(audio) = &record.audio_file_path {
+        let audio_path = PathBuf::from(audio);
+        if audio_path.exists() {
+            let audio_ext = audio_path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or("mp3")
+                .to_ascii_lowercase();
+            if let Some(parent) = audio_path.parent() {
+                let candidate = parent.join(format!("{base}.{audio_ext}"));
+                if !candidate.exists() {
+                    if std::fs::rename(&audio_path, &candidate).is_ok() {
+                        new_audio_path = Some(candidate.to_string_lossy().into_owned());
+                        renamed_audio = Some((audio_path.clone(), candidate));
+                    }
+                }
+            }
+        }
+    }
+    if let Err(error) = state.db.update_recording_audio_path(&id, new_audio_path.as_deref()) {
+        tracing::warn!("failed to update audio path after rename: {error}");
+        if let Some((old_audio, new_audio)) = renamed_audio {
+            let _ = std::fs::rename(&new_audio, &old_audio);
+        }
+        let _ = std::fs::rename(&new_path, &old_path);
+        let _ = state.db.update_recording_file(&id, &record.filename, &record.file_path);
+        return Err(error.into());
+    }
     let mut updated = record;
     updated.filename = new_filename;
     updated.file_path = new_path_string;
+    if renamed_audio.is_some() {
+        updated.audio_file_path = new_audio_path;
+    }
     Ok(updated)
 }
 
@@ -117,6 +168,34 @@ pub async fn reveal_recording(app: AppHandle, id: String) -> AppResult<()> {
     app.opener()
         .reveal_item_in_dir(&record.file_path)
         .map_err(|e| AppError::msg(format!("无法在文件夹中定位文件：{e}")))
+}
+
+#[tauri::command]
+pub async fn open_recording_audio(app: AppHandle, id: String) -> AppResult<()> {
+    let record = find_record(&app, &id)?;
+    let audio = record
+        .audio_file_path
+        .ok_or_else(|| AppError::msg("该录制没有额外保存的音频文件"))?;
+    if !Path::new(&audio).exists() {
+        return Err(AppError::msg("音频文件不存在，可能已被移动或删除"));
+    }
+    app.opener()
+        .open_path(audio, None::<&str>)
+        .map_err(|e| AppError::msg(format!("无法打开音频文件：{e}")))
+}
+
+#[tauri::command]
+pub async fn reveal_recording_audio(app: AppHandle, id: String) -> AppResult<()> {
+    let record = find_record(&app, &id)?;
+    let audio = record
+        .audio_file_path
+        .ok_or_else(|| AppError::msg("该录制没有额外保存的音频文件"))?;
+    if !Path::new(&audio).exists() {
+        return Err(AppError::msg("音频文件不存在，可能已被移动或删除"));
+    }
+    app.opener()
+        .reveal_item_in_dir(&audio)
+        .map_err(|e| AppError::msg(format!("无法在文件夹中定位音频文件：{e}")))
 }
 
 #[tauri::command]

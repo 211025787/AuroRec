@@ -1,6 +1,8 @@
 export type RecordingMode = "fullscreen" | "window" | "region";
 export type ResolutionPreset = "auto" | "720p" | "1080p" | "1440p" | "2160p";
 export type QualityPreset = "smooth" | "standard" | "high";
+export type OutputFormat = "mp4" | "mov" | "gif";
+export type AudioFileFormat = "mp3" | "aac" | "wav" | "flac";
 export type ThemeSetting = "light" | "dark" | "system";
 export type RecordingState =
   | "idle"
@@ -27,6 +29,9 @@ export interface RecordingPrefs {
   fps: number;
   resolution: ResolutionPreset;
   quality: QualityPreset;
+  outputFormat: OutputFormat;
+  saveAudioFile: boolean;
+  audioFileFormat: AudioFileFormat;
   systemAudio: boolean;
   microphone: boolean;
   systemDeviceId: string | null;
@@ -150,6 +155,7 @@ export interface RecordingRecord {
   frameRate: number;
   format: string;
   audioEnabled: boolean;
+  audioFilePath?: string | null;
   createdAt: string;
 }
 

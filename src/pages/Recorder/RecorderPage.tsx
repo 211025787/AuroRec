@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
+  AudioLines,
   Check,
   Droplets,
   ImagePlus,
@@ -13,7 +14,7 @@ import {
   Video,
   Volume2,
 } from "lucide-react";
-import type { QualityPreset, ResolutionPreset } from "../../types";
+import type { AudioFileFormat, OutputFormat, QualityPreset, ResolutionPreset } from "../../types";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useRecordingStore } from "../../stores/recordingStore";
 import { useAppResources } from "../../stores/appResourcesStore";
@@ -84,6 +85,19 @@ const QUALITY_OPTIONS: SegmentedOption<QualityPreset>[] = [
   { value: "smooth", label: "标清" },
   { value: "standard", label: "高清" },
   { value: "high", label: "原画" },
+];
+
+const OUTPUT_FORMAT_OPTIONS: SegmentedOption<OutputFormat>[] = [
+  { value: "mp4", label: "MP4" },
+  { value: "mov", label: "MOV" },
+  { value: "gif", label: "GIF" },
+];
+
+const AUDIO_FILE_FORMAT_OPTIONS: SegmentedOption<AudioFileFormat>[] = [
+  { value: "mp3", label: "MP3" },
+  { value: "aac", label: "AAC" },
+  { value: "wav", label: "WAV" },
+  { value: "flac", label: "FLAC" },
 ];
 
 async function syncCameraPreviews(list: CameraDeviceInfo[], selectedIds: string[]) {
@@ -607,7 +621,36 @@ export function RecorderPage() {
                   />
                 </div>
               </div>
+
+              <div className="setting-row">
+                <div className={`row-icon ${prefs.saveAudioFile ? "enabled" : ""}`}>
+                  <AudioLines size={17} strokeWidth={1.8} />
+                </div>
+                <div className="row-main">
+                  <span className="row-title">额外保存音频文件</span>
+                  <span className="row-desc">录制结束后在视频同目录导出独立音频，格式可自选</span>
+                </div>
+                <div className="row-control">
+                  <Toggle
+                    checked={prefs.saveAudioFile}
+                    onChange={(checked) => updateRecording({ saveAudioFile: checked })}
+                    ariaLabel="额外保存音频文件"
+                  />
+                </div>
+              </div>
             </div>
+
+            {prefs.saveAudioFile ? (
+              <div className="field audio-format-field">
+                <div className="section-label">音频格式</div>
+                <SegmentedControl
+                  full
+                  options={AUDIO_FILE_FORMAT_OPTIONS}
+                  value={prefs.audioFileFormat ?? "mp3"}
+                  onChange={(value) => updateRecording({ audioFileFormat: value })}
+                />
+              </div>
+            ) : null}
 
             {prefs.microphone ? (
               <div className="level-row">
@@ -648,6 +691,20 @@ export function RecorderPage() {
                     onChange={(value) => updateRecording({ quality: value })}
                   />
                 </div>
+              </div>
+              <div className="field">
+                <div className="section-label">输出格式</div>
+                <SegmentedControl
+                  full
+                  options={OUTPUT_FORMAT_OPTIONS}
+                  value={prefs.outputFormat ?? "mp4"}
+                  onChange={(value) => updateRecording({ outputFormat: value })}
+                />
+                {prefs.outputFormat === "gif" ? (
+                  <p className="watermark-panel-hint" style={{ margin: "6px 2px 0" }}>
+                    GIF 为无声动图，最大输出 960×720，建议搭配较低帧率或短片段；需要声音时可开启额外音频文件。
+                  </p>
+                ) : null}
               </div>
             </div>
           </Card>

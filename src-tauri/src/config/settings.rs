@@ -151,6 +151,12 @@ pub struct RecordingPrefs {
     pub fps: u32,
     pub resolution: ResolutionPreset,
     pub quality: QualityPreset,
+    /// Video output container: "mp4" | "mov" | "gif".
+    pub output_format: String,
+    /// Also export the mixed audio as a standalone file after recording.
+    pub save_audio_file: bool,
+    /// Standalone audio format: "mp3" | "aac" | "wav" | "flac".
+    pub audio_file_format: String,
     pub system_audio: bool,
     pub microphone: bool,
     pub system_device_id: Option<String>,
@@ -197,6 +203,9 @@ impl Default for RecordingPrefs {
             fps: 30,
             resolution: ResolutionPreset::Auto,
             quality: QualityPreset::Standard,
+            output_format: "mp4".to_string(),
+            save_audio_file: false,
+            audio_file_format: "mp3".to_string(),
             system_audio: true,
             microphone: false,
             system_device_id: None,
@@ -230,6 +239,17 @@ impl RecordingPrefs {
         if !is_supported_fps(self.fps) {
             self.fps = 30;
         }
+        self.output_format = match self.output_format.trim().to_ascii_lowercase().as_str() {
+            "mov" => "mov".to_string(),
+            "gif" => "gif".to_string(),
+            _ => "mp4".to_string(),
+        };
+        self.audio_file_format = match self.audio_file_format.trim().to_ascii_lowercase().as_str() {
+            "aac" => "aac".to_string(),
+            "wav" => "wav".to_string(),
+            "flac" => "flac".to_string(),
+            _ => "mp3".to_string(),
+        };
         if let Some(region) = self.region {
             if !region.is_valid() {
                 self.region = None;
