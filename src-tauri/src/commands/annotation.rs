@@ -51,6 +51,11 @@ pub fn annotation_command(app: AppHandle, command: String) {
 }
 
 #[tauri::command]
+pub async fn set_toolbar_content_width(width: f64) {
+    windowing::set_toolbar_content_width(width);
+}
+
+#[tauri::command]
 pub async fn set_toolbar_expanded(app: AppHandle, expanded: bool) {
     windowing::set_toolbar_expanded(&app, expanded);
 }

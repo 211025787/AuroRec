@@ -2173,10 +2173,9 @@ html[data-surface="toolbar"] #root {
 }
 
 .toolbar-capsule {
-  width: 224px;
+  width: max-content;
+  max-width: 100%;
   height: 36px;
-  transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: width;
   border-radius: 18px;
   background: rgba(28, 28, 30, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -2234,7 +2233,7 @@ html[data-surface="toolbar"] #root {
 }
 
 .toolbar-spacer {
-  flex: 1;
+  flex: 0 0 4px;
   align-self: stretch;
 }
 
@@ -6133,7 +6132,7 @@ html[data-surface="watermark-overlay"] #root {
 }
 
 .toolbar-capsule.expanded {
-  width: 100%;
+  max-width: 100%;
 }
 
 .toolbar-tools {
@@ -6142,6 +6141,7 @@ html[data-surface="watermark-overlay"] #root {
   gap: 4px;
   width: 0;
   margin-left: -7px;
+  margin-right: -7px;
   opacity: 0;
   transform: translateX(8px);
   overflow: hidden;
@@ -6150,6 +6150,7 @@ html[data-surface="watermark-overlay"] #root {
   transition:
     width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.16s ease,
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: width, opacity, transform;
@@ -6158,6 +6159,7 @@ html[data-surface="watermark-overlay"] #root {
 .toolbar-capsule.expanded .toolbar-tools {
   width: 296px;
   margin-left: 0;
+  margin-right: 0;
   opacity: 1;
   transform: none;
   pointer-events: auto;

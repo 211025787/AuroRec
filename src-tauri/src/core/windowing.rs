@@ -42,7 +42,7 @@ const SHOT_OVERLAY_HEIGHT: f64 = 64.0;
 /// and collapsing is a pure GPU/CSS animation with zero window resizes. The
 /// collapsed transparent left area passes mouse input through via a watcher.
 const TOOLBAR_WIDTH: f64 = 536.0;
-const TOOLBAR_COLLAPSED_WIDTH: f64 = 224.0;
+const TOOLBAR_FALLBACK_CONTENT_WIDTH: f64 = 200.0;
 const TOOLBAR_HEIGHT: f64 = 40.0;
 /// Gap from the primary monitor's right edge and bottom edge (above taskbar).
 const TOOLBAR_RIGHT_MARGIN: f64 = 16.0;
@@ -1507,6 +1507,22 @@ pub fn minimize_main_window(app: &AppHandle) {
 static TOOLBAR_WATCHER_STOP: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> =
     std::sync::Mutex::new(None);
 static TOOLBAR_EXPANDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Current visible capsule width (CSS px bits) reported by the toolbar UI.
+static TOOLBAR_CONTENT_WIDTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_toolbar_content_width(width: f64) {
+    let bits = if width.is_finite() && width > 0.0 { width.to_bits() } else { 0 };
+    TOOLBAR_CONTENT_WIDTH.store(bits, Ordering::Relaxed);
+}
+
+fn toolbar_content_width() -> f64 {
+    let bits = TOOLBAR_CONTENT_WIDTH.load(Ordering::Relaxed);
+    if bits == 0 {
+        TOOLBAR_FALLBACK_CONTENT_WIDTH
+    } else {
+        f64::from_bits(bits)
+    }
+}
 
 fn stop_toolbar_watcher() {
     if let Ok(mut guard) = TOOLBAR_WATCHER_STOP.lock() {
@@ -1515,6 +1531,7 @@ fn stop_toolbar_watcher() {
         }
     }
     TOOLBAR_EXPANDED.store(false, Ordering::Relaxed);
+    TOOLBAR_CONTENT_WIDTH.store(0, Ordering::Relaxed);
 }
 
 /// The toolbar window is a fixed-width transparent host; when collapsed, its
@@ -1534,19 +1551,15 @@ fn start_toolbar_watcher(app: &AppHandle) {
                 let Some(window) = app.get_webview_window(TOOLBAR_LABEL) else {
                     break;
                 };
-                let ignore = if TOOLBAR_EXPANDED.load(Ordering::Relaxed) {
-                    false
-                } else {
-                    (|| -> Option<bool> {
-                        let hwnd = window.hwnd().ok()?;
-                        let (wx, _wy, ww, _wh) = platform::window_outer_rect(hwnd.0 as isize as i64)?;
-                        let (cx, _cy) = platform::cursor_position()?;
-                        let scale = window.scale_factor().ok().unwrap_or(1.0);
-                        let capsule_left = wx as f64 + ww as f64 - (TOOLBAR_COLLAPSED_WIDTH + 2.0) * scale;
-                        Some((cx as f64) < capsule_left)
-                    })()
-                    .unwrap_or(false)
-                };
+                let ignore = (|| -> Option<bool> {
+                    let hwnd = window.hwnd().ok()?;
+                    let (wx, _wy, ww, _wh) = platform::window_outer_rect(hwnd.0 as isize as i64)?;
+                    let (cx, _cy) = platform::cursor_position()?;
+                    let scale = window.scale_factor().ok().unwrap_or(1.0);
+                    let capsule_left = wx as f64 + ww as f64 - (toolbar_content_width() + 2.0) * scale;
+                    Some((cx as f64) < capsule_left)
+                })()
+                .unwrap_or(false);
                 if last_ignore != Some(ignore) {
                     last_ignore = Some(ignore);
                     let _ = window.set_ignore_cursor_events(ignore);
@@ -1637,6 +1650,9 @@ pub fn hide_annotation_overlay(app: &AppHandle) {
 pub fn set_toolbar_expanded(app: &AppHandle, expanded: bool) {
     TOOLBAR_EXPANDED.store(expanded, Ordering::Relaxed);
     if expanded {
+        // Until the frontend reports the final measured width after the CSS
+        // transition, keep the whole window interactive to avoid dead clicks.
+        TOOLBAR_CONTENT_WIDTH.store(TOOLBAR_WIDTH.to_bits(), Ordering::Relaxed);
         if let Some(toolbar) = app.get_webview_window(TOOLBAR_LABEL) {
             let _ = toolbar.set_ignore_cursor_events(false);
         }

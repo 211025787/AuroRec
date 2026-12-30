@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -17,6 +17,7 @@ import { formatDuration } from "../../utils/format";
 import {
   annotationCommand,
   setAnnotationState,
+  setToolbarContentWidth,
   setToolbarExpanded,
   type AnnotationTool,
 } from "../../services/annotation";
@@ -41,6 +42,10 @@ export function RecordingToolbar() {
   const [expanded, setExpanded] = useState(false);
   const [tool, setTool] = useState<AnnotationTool>("pen");
   const [color, setColor] = useState("#ff453a");
+  const capsuleRef = useRef<HTMLDivElement>(null);
+
+  const paused = view.state === "paused";
+  const starting = view.state === "preparing";
 
   useEffect(() => {
     void startRecordingSync();
@@ -49,8 +54,21 @@ export function RecordingToolbar() {
     };
   }, []);
 
-  const paused = view.state === "paused";
-  const starting = view.state === "preparing";
+  useEffect(() => {
+    let cancelled = false;
+    const report = () => {
+      if (cancelled) return;
+      const width = capsuleRef.current?.getBoundingClientRect().width ?? 0;
+      if (width > 0) void setToolbarContentWidth(width).catch(() => {});
+    };
+    const raf = requestAnimationFrame(report);
+    const timers = [window.setTimeout(report, 130), window.setTimeout(report, 280)];
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [expanded, paused, starting]);
 
   const toggleExpanded = () => {
     const next = !expanded;
@@ -75,7 +93,11 @@ export function RecordingToolbar() {
 
   return (
     <div className="toolbar-root">
-      <div className={`toolbar-capsule ${expanded ? "expanded" : ""}`} data-tauri-drag-region>
+      <div
+        ref={capsuleRef}
+        className={`toolbar-capsule ${expanded ? "expanded" : ""}`}
+        data-tauri-drag-region
+      >
         <div className="toolbar-dot-wrap" data-tauri-drag-region>
           <span className={`toolbar-dot ${paused || starting ? "paused" : "live"}`} />
         </div>

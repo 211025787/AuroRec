@@ -123,6 +123,7 @@ pub fn run() {
             commands::annotation::set_annotation_state,
             commands::annotation::annotation_command,
             commands::annotation::set_toolbar_expanded,
+            commands::annotation::set_toolbar_content_width,
             commands::screenshot::long_screenshot_action,
             commands::screenshot::get_screenshots,
             commands::screenshot::get_screenshot_image,

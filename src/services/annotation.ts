@@ -18,3 +18,6 @@ export const annotationCommand = (command: "undo" | "clear") =>
 
 export const setToolbarExpanded = (expanded: boolean) =>
   invoke<void>("set_toolbar_expanded", { expanded });
+
+export const setToolbarContentWidth = (width: number) =>
+  invoke<void>("set_toolbar_content_width", { width });
