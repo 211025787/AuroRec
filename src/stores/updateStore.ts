@@ -63,9 +63,6 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
         } catch {
           // ignore version lookup failure
         }
-        window.setTimeout(() => {
-          void get().check({ silent: true });
-        }, 1600);
       })();
     }
     return initPromise;

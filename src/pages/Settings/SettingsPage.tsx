@@ -321,7 +321,7 @@ export function SettingsPage() {
                 ) : updateStatus === "error" ? (
                   <span className="about-update-error">{updateError ?? "检查更新失败"}</span>
                 ) : (
-                  <span>自动检查更新已开启，也可手动检查</span>
+                  <span>点击「检查更新」手动获取最新版本</span>
                 )}
               </div>
               <div className="about-update-actions">
