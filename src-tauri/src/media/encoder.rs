@@ -181,6 +181,12 @@ impl MediaEncoder {
         Ok(Self::Vfr(VfrEncoder::create(config, path)?))
     }
 
+    /// Bounded-memory Media Foundation Sink Writer encoder used for MP4/MOV
+    /// output (both fixed and variable frame rate).
+    pub fn create_sink(config: EncoderConfig, path: &Path) -> AppResult<Self> {
+        Ok(Self::Vfr(VfrEncoder::create(config, path)?))
+    }
+
     pub fn create_gif(config: EncoderConfig, path: &Path) -> AppResult<Self> {
         Ok(Self::Gif(GifEncoder::create(config, path)?))
     }

@@ -400,13 +400,17 @@ impl RecordingManager {
             }
         } else {
             for candidate in candidates {
-                let bitrate = compute_bitrate(out_w, out_h, candidate, req.quality);
-                let encoder_config = EncoderConfig::new(out_w, out_h, candidate, bitrate, audio_enabled);
-                let created = if variable_fps {
-                    MediaEncoder::create_variable(encoder_config, &temp_path)
-                } else {
-                    MediaEncoder::create(encoder_config, &temp_path)
-                };
+                let target_bitrate = compute_bitrate(out_w, out_h, candidate, req.quality);
+                // Media Foundation's Sink Writer H.264 encoder applies the
+                // bitrate budget per frame based on a 30 fps baseline, so scale
+                // the requested rate to keep the actual output bitrate on target
+                // at 24/60/120 fps.
+                let bitrate = ((target_bitrate as f64) * 30.0 / candidate.max(1) as f64).round() as u32;
+                let encoder_config = EncoderConfig::new(out_w, out_h, candidate, bitrate.max(100_000), audio_enabled);
+                // Use the back-pressured Sink Writer path for all MP4/MOV
+                // recordings: the old transcoder path queued full frames without
+                // bound, causing steep memory growth at high frame rates.
+                let created = MediaEncoder::create_sink(encoder_config, &temp_path);
                 match created {
                     Ok(encoder) => {
                         if candidate != nominal_fps {

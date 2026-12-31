@@ -44,7 +44,6 @@ mod imp {
         audio_stream: Option<u32>,
         first_video_ts: Option<i64>,
         audio_timestamp: i64,
-        nv12: Vec<u8>,
     }
 
     unsafe impl Send for VfrEncoder {}
@@ -195,7 +194,6 @@ mod imp {
                     audio_stream,
                     first_video_ts: None,
                     audio_timestamp: 0,
-                    nv12: Vec::new(),
                 })
             }
         }
@@ -216,11 +214,17 @@ mod imp {
                 )));
             }
             let writer = self.writer.as_ref().ok_or_else(|| AppError::encoder("编码器已关闭"))?;
-            bgra_bottom_up_to_nv12(bgra_bottom_up, width, height, &mut self.nv12);
             let first = *self.first_video_ts.get_or_insert(timestamp_100ns);
             let sample_time = (timestamp_100ns - first).max(0);
             unsafe {
-                write_sample(writer, self.video_stream, &self.nv12, sample_time, None)?;
+                write_video_sample(
+                    writer,
+                    self.video_stream,
+                    width,
+                    height,
+                    bgra_bottom_up,
+                    sample_time,
+                )?;
             }
             Ok(())
         }
@@ -264,6 +268,47 @@ mod imp {
         AppError::encoder(format!("可变帧率编码配置失败：{error}"))
     }
 
+    /// Convert BGRA directly into the Media Foundation sample buffer, avoiding
+    /// an extra multi-megabyte intermediate allocation on every frame.
+    unsafe fn write_video_sample(
+        writer: &IMFSinkWriter,
+        stream: u32,
+        width: usize,
+        height: usize,
+        bgra_bottom_up: &[u8],
+        timestamp: i64,
+    ) -> AppResult<()> {
+        let nv12_len = width * height * 3 / 2;
+        let buffer = MFCreateMemoryBuffer(nv12_len as u32)
+            .map_err(|error| AppError::encoder(format!("创建编码缓冲失败：{error}")))?;
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        buffer
+            .Lock(&mut ptr, None, None)
+            .map_err(|error| AppError::encoder(format!("锁定编码缓冲失败：{error}")))?;
+        {
+            let dst = std::slice::from_raw_parts_mut(ptr, nv12_len);
+            bgra_bottom_up_to_nv12_into(bgra_bottom_up, width, height, dst);
+        }
+        buffer
+            .Unlock()
+            .map_err(|error| AppError::encoder(format!("解锁编码缓冲失败：{error}")))?;
+        buffer
+            .SetCurrentLength(nv12_len as u32)
+            .map_err(|error| AppError::encoder(format!("设置编码缓冲长度失败：{error}")))?;
+        let sample =
+            MFCreateSample().map_err(|error| AppError::encoder(format!("创建编码采样失败：{error}")))?;
+        sample
+            .AddBuffer(&buffer)
+            .map_err(|error| AppError::encoder(format!("添加编码缓冲失败：{error}")))?;
+        sample
+            .SetSampleTime(timestamp)
+            .map_err(|error| AppError::encoder(format!("设置采样时间失败：{error}")))?;
+        writer
+            .WriteSample(stream, &sample)
+            .map_err(|error| AppError::encoder(format!("写入编码采样失败：{error}")))?;
+        Ok(())
+    }
+
     unsafe fn write_sample(
         writer: &IMFSinkWriter,
         stream: u32,
@@ -304,11 +349,10 @@ mod imp {
 
     /// Convert a packed bottom-up BGRA frame into tightly packed top-down NV12
     /// (BT.601 limited range) with 2x2 chroma averaging.
-    fn bgra_bottom_up_to_nv12(src: &[u8], width: usize, height: usize, dst: &mut Vec<u8>) {
+    fn bgra_bottom_up_to_nv12_into(src: &[u8], width: usize, height: usize, dst: &mut [u8]) {
         use rayon::prelude::*;
 
         let y_size = width * height;
-        dst.resize(y_size + y_size / 2, 0);
         let (y_plane, uv_plane) = dst.split_at_mut(y_size);
         let src_row_bytes = width * 4;
 
